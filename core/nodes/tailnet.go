@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/tailscale"
 )
 
 // Over Tailscale (D463) a machine does what it does over TCP, at this server's address

@@ -16,7 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/version"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
 )
 
 // oldest is the first minor version of Kubernetes 1 with stable pod failure

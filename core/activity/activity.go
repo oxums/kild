@@ -11,8 +11,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // EventKind is the outbox kind of activity entries.

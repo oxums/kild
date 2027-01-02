@@ -26,16 +26,16 @@ import (
 	"connectrpc.com/connect"
 	"github.com/dustin/go-humanize"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/registry"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/registry"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
 )
 
 // Values of builder.isolation.

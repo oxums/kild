@@ -17,12 +17,12 @@ import (
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/events"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/events"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	livev1 "github.com/oxums/kild/gen/kild/live/v1"
 )
 
 var bg = context.Background()

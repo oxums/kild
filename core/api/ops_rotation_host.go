@@ -19,17 +19,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/activity"
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/dbx"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/rotation"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/activity"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/dbx"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/functions"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/rotation"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/vars"
 )
 
 const (

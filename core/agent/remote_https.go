@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/oxums/kild/core/nodes/link"
 )
 
 // What a node does beside the connections the server calls it on: it carries

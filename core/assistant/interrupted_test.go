@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/assistant"
-	"github.com/lu2000luk/kild/core/config"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/assistant"
+	"github.com/oxums/kild/core/config"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // checkHistory is what every provider asks of a conversation: each tool call

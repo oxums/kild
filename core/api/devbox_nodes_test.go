@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
-	cfake "github.com/lu2000luk/kild/plugins/container/fake"
-	nfake "github.com/lu2000luk/kild/plugins/network/fake"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
+	cfake "github.com/oxums/kild/plugins/container/fake"
+	nfake "github.com/oxums/kild/plugins/network/fake"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // TestDevboxBuildForNode: a dev box's Dockerfile is built for the node that will

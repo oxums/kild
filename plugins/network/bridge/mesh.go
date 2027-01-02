@@ -18,8 +18,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/plugins/network/internal/mesh"
 )
 
 // The private network between nodes (D353): one kernel WireGuard interface on

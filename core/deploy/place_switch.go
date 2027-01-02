@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/store"
 )
 
 // "Switch" at a public port (D438): a service goes to the server on which its port can open.

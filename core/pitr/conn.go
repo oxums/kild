@@ -13,10 +13,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/config"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/sdk/go/portfwd"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/config"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/sdk/go/portfwd"
 )
 
 // Kild talks to the database from inside its own container: the container

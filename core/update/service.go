@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // Service control (D194). Under systemd it is systemctl, call for call what it

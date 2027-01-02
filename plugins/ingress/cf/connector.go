@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 // connector runs cloudflared with the tunnel token and restarts it when it

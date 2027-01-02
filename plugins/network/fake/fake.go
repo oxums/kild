@@ -24,14 +24,14 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
-	"github.com/lu2000luk/kild/plugins/internal/state"
-	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
-	"github.com/lu2000luk/kild/plugins/network/internal/services"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/oxums/kild/plugins/internal/state"
+	"github.com/oxums/kild/plugins/network/internal/mesh"
+	"github.com/oxums/kild/plugins/network/internal/services"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 const ID = "net/fake"

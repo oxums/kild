@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/emulation"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/emulation"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // A step whose only program crashes never ends (TestEmulatedBuilds): the build is stopped once it is silent, and not while it goes on.

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/ai/gateway"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/ai/gateway"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // A note that takes its time holds the model back, is asked for once, and stands there in every request after that.

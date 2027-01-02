@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/oxums/kild/core/tailscale"
 )
 
 // API is a stand-in for the part of Tailscale's API that makes auth keys, with the shapes

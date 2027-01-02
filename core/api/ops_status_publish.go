@@ -23,19 +23,19 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/access"
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/dns"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/monitors"
-	"github.com/lu2000luk/kild/core/monitors/checks"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/static"
-	"github.com/lu2000luk/kild/core/statuspage"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/access"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/dns"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/monitors"
+	"github.com/oxums/kild/core/monitors/checks"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/static"
+	"github.com/oxums/kild/core/statuspage"
+	"github.com/oxums/kild/core/store"
 )
 
 var (

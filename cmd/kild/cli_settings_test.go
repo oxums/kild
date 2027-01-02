@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // TestFixesNameRealSettings: a fix that says "kild config set x.y" is no fix when there is no x.y.

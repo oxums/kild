@@ -7,7 +7,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Project defaults: a service whose setting is "default" (or empty) takes

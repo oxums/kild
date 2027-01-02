@@ -19,11 +19,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
+	"github.com/oxums/kild/sdk/go/schema"
 )
 
 func TestSchemaLints(t *testing.T) {

@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 	"github.com/minio/minio-go/v7"
 
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
-	"github.com/lu2000luk/kild/plugins/storage/internal/blob"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
+	"github.com/oxums/kild/plugins/storage/internal/blob"
 )
 
 // markerKey holds Kild's bucket record inside each bucket in bucketPrefix mode.

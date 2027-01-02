@@ -13,9 +13,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
-	"github.com/lu2000luk/kild/plugins/function/internal/manifest"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/oxums/kild/plugins/function/internal/manifest"
 )
 
 // Planner turns a manifest into a plan, adding its own diagnostics.

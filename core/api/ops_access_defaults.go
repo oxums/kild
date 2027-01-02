@@ -9,12 +9,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/access"
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/access"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // Default access policies (D313): set on the instance, a workspace or a

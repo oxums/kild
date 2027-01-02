@@ -18,7 +18,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Variable references (docs/11-platform-core.md "Variables"): parsing

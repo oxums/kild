@@ -21,7 +21,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // display: a browser with the viewer of Kild's page shows a machine's screen,

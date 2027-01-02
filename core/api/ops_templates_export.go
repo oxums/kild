@@ -13,11 +13,11 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/templates"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/templates"
 )
 
 var setExportPin = config.NewEnum("templates.export.pin", "tag", []string{"tag", "digest"},

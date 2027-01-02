@@ -19,9 +19,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/plugins/container/vmnet"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/plugins/container/vmnet"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 type linuxNet struct{}

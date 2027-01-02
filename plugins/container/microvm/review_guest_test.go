@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
-	"github.com/lu2000luk/kild/plugins/container/container"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
+	"github.com/oxums/kild/plugins/container/container"
 )
 
 // TestGuestSlowAnswer: a guest that takes longer than the setting allows, for

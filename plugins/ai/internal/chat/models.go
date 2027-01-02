@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
+	"github.com/oxums/kild/plugins/ai/internal/kit"
 )
 
 // listed is one entry of GET {base}/models: OpenAI's shape ({id, created,

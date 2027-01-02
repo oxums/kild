@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/router"
+	"github.com/oxums/kild/core/router"
 )
 
 // clock is a fake clock that carries a monotonic reading (time.Now's), so

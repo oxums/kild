@@ -6,10 +6,10 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/lu2000luk/kild/core/assistant"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/projdb"
-	"github.com/lu2000luk/kild/core/workflows"
+	"github.com/oxums/kild/core/assistant"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/projdb"
+	"github.com/oxums/kild/core/workflows"
 )
 
 // DialApps makes every request about workflows connect with dial: the addresses of the fake network lead nowhere.

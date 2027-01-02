@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Engine-neutral dump and load: the raw rows of every data table, as typed

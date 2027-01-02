@@ -9,7 +9,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // compared is what of a spec makes a workload another one, as in c/docker: not its swap limit, which changes

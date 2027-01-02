@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	"github.com/oxums/kild/core/deploy"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
 )
 
 type fakeImages struct {

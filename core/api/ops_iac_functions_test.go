@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	_ "github.com/lu2000luk/kild/plugins/function/source"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	_ "github.com/oxums/kild/plugins/function/source"
 )
 
 // A container function comes from a project file: checked and planned by its runner as when it is saved in Kild,

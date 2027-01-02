@@ -15,10 +15,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
-	"github.com/lu2000luk/kild/plugins/volume/image"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/plugins/volume/dir"
+	"github.com/oxums/kild/plugins/volume/image"
 )
 
 func containerClient(t *T) containerv1connect.ContainerServiceClient {

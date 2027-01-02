@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/telemetry/ql"
-	"github.com/lu2000luk/kild/core/telemetry/query"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/telemetry/ql"
+	"github.com/oxums/kild/core/telemetry/query"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // Other is the label value lines past a metric's series cap are counted under.

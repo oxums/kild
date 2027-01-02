@@ -5,7 +5,7 @@ import (
 	"slices"
 	"sync"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // Unread is the reasoning a provider refused to read again. Reasoning is bound

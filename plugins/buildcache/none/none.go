@@ -12,10 +12,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	"github.com/oxums/kild/gen/kild/buildcache/v1/buildcachev1connect"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "bc/none"

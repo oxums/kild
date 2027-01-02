@@ -2500,7 +2500,7 @@ const file_kild_kv_v1_kv_proto_rawDesc = "" +
 	"\x04List\x12\x17.kild.kv.v1.ListRequest\x1a\x18.kild.kv.v1.ListResponse\x12>\n" +
 	"\x05Watch\x12\x18.kild.kv.v1.WatchRequest\x1a\x19.kild.kv.v1.WatchResponse0\x01\x12<\n" +
 	"\x05Clear\x12\x18.kild.kv.v1.ClearRequest\x1a\x19.kild.kv.v1.ClearResponse\x12A\n" +
-	"\x06Export\x12\x19.kild.kv.v1.ExportRequest\x1a\x1a.kild.kv.v1.ExportResponse0\x01B/Z-github.com/lu2000luk/kild/gen/kild/kv/v1;kvv1b\x06proto3"
+	"\x06Export\x12\x19.kild.kv.v1.ExportRequest\x1a\x1a.kild.kv.v1.ExportResponse0\x01B/Z-github.com/oxums/kild/gen/kild/kv/v1;kvv1b\x06proto3"
 
 var (
 	file_kild_kv_v1_kv_proto_rawDescOnce sync.Once

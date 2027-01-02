@@ -3,8 +3,8 @@ package deploy
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/flags"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/flags"
 )
 
 // ForgeFlag turns the GitLab CI and Forgejo Actions builders on (flags.forgebuild, D216).

@@ -11,12 +11,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/core/component"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	"github.com/oxums/kild/gen/kild/agent/v1/agentv1connect"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // Client is the server's side of the agent protocol.

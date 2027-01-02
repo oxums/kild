@@ -17,17 +17,17 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/connect"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/peers"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/termshare"
-	"github.com/lu2000luk/kild/core/tokens"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/connect"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/peers"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/termshare"
+	"github.com/oxums/kild/core/tokens"
 )
 
 // The main instance (D388): another Kild that signs people in here, because an admin of this one said

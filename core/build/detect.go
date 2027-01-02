@@ -10,11 +10,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
+	"github.com/oxums/kild/core/component"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/gen/kild/source/v1/sourcev1connect"
 )
 
 // Host is the part of the component host builds use.

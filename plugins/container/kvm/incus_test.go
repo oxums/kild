@@ -31,14 +31,14 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	coreconfig "github.com/lu2000luk/kild/core/config"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/component"
+	coreconfig "github.com/oxums/kild/core/config"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 const (

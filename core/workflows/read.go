@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // Workflow is one workflow of a service, with its runs at a glance.

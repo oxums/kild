@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dbx"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/rotation"
-	"github.com/lu2000luk/kild/core/rotation/rotationtest"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dbx"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/rotation"
+	"github.com/oxums/kild/core/rotation/rotationtest"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)

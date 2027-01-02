@@ -10,7 +10,7 @@ syntax = "proto3";
 
 package kild.component.v1;
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/component/v1;componentv1";
+option go_package = "github.com/oxums/kild/gen/kild/component/v1;componentv1";
 
 service ComponentService {
   // Identity, supported contract versions, capability tags and both config schemas.

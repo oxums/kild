@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // The rules of the network between nodes (D353). A node is not trusted by the

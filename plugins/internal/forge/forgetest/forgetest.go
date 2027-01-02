@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"github.com/lu2000luk/kild/plugins/internal/forge"
+	"github.com/oxums/kild/plugins/internal/forge"
 )
 
 // Dir is what files, "acme/web:src/run.sh" → git mode, have directly in dir of repo.

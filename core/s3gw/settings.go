@@ -3,7 +3,7 @@ package s3gw
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Settings. listen and host are read by whoever starts the listener (and by

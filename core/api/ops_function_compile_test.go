@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/functions"
+	"github.com/oxums/kild/core/functions"
 )
 
 func TestFunctionCompileAPI(t *testing.T) {

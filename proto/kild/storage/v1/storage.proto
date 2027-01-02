@@ -32,7 +32,7 @@ package kild.storage.v1;
 
 import "kild/component/v1/component.proto";
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/storage/v1;storagev1";
+option go_package = "github.com/oxums/kild/gen/kild/storage/v1;storagev1";
 
 service StorageService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);

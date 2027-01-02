@@ -19,9 +19,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/config"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/config"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Drop-in package loading (D99): .kpkg files in the drop-in folder are

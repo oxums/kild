@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/store"
 )
 
 // testQueue covers the table-backed queue: send, receive with a visibility

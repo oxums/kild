@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store"
 )
 
 // baseScript streams the cluster as a tar. -X none: the log it needs is in the

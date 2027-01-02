@@ -12,7 +12,7 @@ package kild.egress.v1;
 
 import "kild/network/v1/network.proto";
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/egress/v1;egressv1";
+option go_package = "github.com/oxums/kild/gen/kild/egress/v1;egressv1";
 
 service EgressService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);

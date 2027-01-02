@@ -30,7 +30,7 @@ import (
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/utils/ptr"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // live is the running view of one cluster: watches on the Jobs and pods of

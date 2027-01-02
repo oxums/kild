@@ -19,8 +19,8 @@ import (
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/plugins/network/internal/mesh"
 )
 
 // meshPortTries is how many ports after the wanted one are tried when it is taken.

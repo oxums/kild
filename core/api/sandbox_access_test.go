@@ -16,7 +16,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // sandboxSocket opens a sandbox's terminal socket with the client's cookies.

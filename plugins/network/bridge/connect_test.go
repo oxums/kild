@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 func wgTestKey(b byte) string {

@@ -13,10 +13,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/functions/wit"
-	"github.com/lu2000luk/kild/core/store"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/functions/wit"
+	"github.com/oxums/kild/core/store"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // SetWasmImports bounds what is read out of a component.

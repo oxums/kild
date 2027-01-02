@@ -2,7 +2,7 @@
 // endpoint: about four characters a token, the usual rule of thumb.
 package estimate
 
-import aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+import aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 
 // Tokens estimates the input tokens of a request.
 func Tokens(system string, msgs []*aiv1.Message, tools []*aiv1.Tool) uint64 {

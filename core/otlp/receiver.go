@@ -26,9 +26,9 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/netx"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/netx"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 var (

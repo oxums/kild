@@ -12,9 +12,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/gen/kild/ai/v1/aiv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // Start builds the component, configures it with cfg and serves its ai service.

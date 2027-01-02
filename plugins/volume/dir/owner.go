@@ -12,7 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 
 // SetOwner is "Fix volume permissions" (D71): every entry of the volume goes

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/lu2000luk/kild/core/placement"
+	"github.com/oxums/kild/core/placement"
 )
 
 // Layout is which machine has which part. Pure: core/placement.Decide picks.

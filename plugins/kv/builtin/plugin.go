@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/projdb"
-	"github.com/lu2000luk/kild/gen/kild/kv/v1/kvv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/projdb"
+	"github.com/oxums/kild/gen/kild/kv/v1/kvv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // ID is the component id.

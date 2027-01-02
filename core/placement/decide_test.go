@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/store"
 )
 
 const gib = 1 << 30

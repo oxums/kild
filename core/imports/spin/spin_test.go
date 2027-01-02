@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/router"
+	"github.com/oxums/kild/core/router"
 )
 
 var limits = Limits{MaxBytes: 256 << 10, MaxComponents: 100, MaxEntries: 500}

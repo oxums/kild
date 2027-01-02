@@ -9,8 +9,8 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 func main() {

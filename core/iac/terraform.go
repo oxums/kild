@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/vars"
 )
 
 // The live project as a Terraform and OpenTofu configuration for the provider

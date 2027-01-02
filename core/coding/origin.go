@@ -20,15 +20,15 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/ai/gateway"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/egress/allow"
-	"github.com/lu2000luk/kild/core/filebrowser"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/ai/gateway"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/egress/allow"
+	"github.com/oxums/kild/core/filebrowser"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/webhooks/outbound"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
 )
 
 // Tasks no person started (core/automations, D354): what an automation adds

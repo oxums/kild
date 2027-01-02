@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/plugins/dns/digitalocean"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/plugins/dns/digitalocean"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // emulator stands in for DigitalOcean's domain records API with the shapes

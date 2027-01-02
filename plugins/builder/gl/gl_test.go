@@ -19,12 +19,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/builder/gl"
-	"github.com/lu2000luk/kild/plugins/builder/internal/cibuild/citest"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/plugins/builder/gl"
+	"github.com/oxums/kild/plugins/builder/internal/cibuild/citest"
+	"github.com/oxums/kild/test/conformance"
 )
 
 const token = "glpat-kild-test"

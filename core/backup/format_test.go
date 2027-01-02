@@ -8,7 +8,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/oxums/kild/core/secrets"
 )
 
 func seal(t *testing.T, keys MasterKeys, plain []byte, chunk int) []byte {

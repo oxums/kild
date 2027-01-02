@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/plugins/function/internal/isolate"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/plugins/function/internal/isolate"
 )
 
 func TestQuote(t *testing.T) {

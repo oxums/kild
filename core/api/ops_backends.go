@@ -18,12 +18,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/teams"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/teams"
 )
 
 // AspectBackend is the binding aspect of the container backend (component kind "c").

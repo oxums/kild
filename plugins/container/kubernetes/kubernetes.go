@@ -29,9 +29,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/gen/kild/volume/v1/volumev1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // ID and CSI are the two components of this module.

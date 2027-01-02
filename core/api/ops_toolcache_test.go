@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/toolcache"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/toolcache"
 )
 
 // What the projects of a workspace share (D471) belongs to the workspace: who may only

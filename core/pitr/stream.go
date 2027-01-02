@@ -16,9 +16,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store"
 )
 
 // cut is a stretch of log on its way to the destination. One without a file

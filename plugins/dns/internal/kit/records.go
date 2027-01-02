@@ -3,7 +3,7 @@ package kit
 import (
 	"strings"
 
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
 )
 
 // Key is a record's (name, type): what Set replaces as one.

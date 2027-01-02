@@ -11,9 +11,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/toolcache/folders"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/toolcache/folders"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // ToolCacheSecrets, when set, returns a build's tool cache secrets and what

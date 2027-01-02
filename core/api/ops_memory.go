@@ -17,18 +17,18 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/agent"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/telemetry"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	"github.com/oxums/kild/core/agent"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/telemetry"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
 )
 
 func init() {

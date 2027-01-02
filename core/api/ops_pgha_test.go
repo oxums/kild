@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/pgha"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/pgha"
+	"github.com/oxums/kild/core/store"
 )
 
 // haWorld has a Postgres to look at and nothing else: a group itself is

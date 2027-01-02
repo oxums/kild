@@ -23,11 +23,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 
 // devRun is one setup.

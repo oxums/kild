@@ -6,11 +6,11 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/activator"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/logmark"
-	"github.com/lu2000luk/kild/core/store"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/activator"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/logmark"
+	"github.com/oxums/kild/core/store"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Isolate-tier functions (P3, functions agent; docs/10 "Function runners"):

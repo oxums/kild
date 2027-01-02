@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
-	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
+	"github.com/oxums/kild/gen/kild/storage/v1/storagev1connect"
 )
 
 // lateTransport hears of a cancellation later than the body ends, as net/http

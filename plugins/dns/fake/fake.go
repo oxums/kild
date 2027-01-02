@@ -16,11 +16,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	"github.com/lu2000luk/kild/gen/kild/dns/v1/dnsv1connect"
-	"github.com/lu2000luk/kild/plugins/dns/internal/kit"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
+	"github.com/oxums/kild/gen/kild/dns/v1/dnsv1connect"
+	"github.com/oxums/kild/plugins/dns/internal/kit"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 const ID = "dns/fake"

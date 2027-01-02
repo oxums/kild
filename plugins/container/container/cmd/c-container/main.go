@@ -6,8 +6,8 @@ package main
 import (
 	"os"
 
-	"github.com/lu2000luk/kild/plugins/container/container"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/plugins/container/container"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 func main() {

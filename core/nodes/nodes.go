@@ -26,14 +26,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/flags"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/router/gate"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/flags"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/router/gate"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/tailscale"
 )
 
 // Flag switches adding nodes. Nodes that joined stay connected while it is off.

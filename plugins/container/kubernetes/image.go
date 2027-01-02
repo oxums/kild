@@ -20,8 +20,8 @@ import (
 	cimage "github.com/containerd/containerd/v2/pkg/reference"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
-	"github.com/lu2000luk/kild/core/image"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/image"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // imageFacts is what decides, before a deployment, whether an image can run here.

@@ -18,7 +18,7 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/containerd/typeurl/v2"
 
-	"github.com/lu2000luk/kild/core/gpu"
+	"github.com/oxums/kild/core/gpu"
 )
 
 // shimRuncRoot is where containerd's runc v2 shim keeps its OCI runtime's

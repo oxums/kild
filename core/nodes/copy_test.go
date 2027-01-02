@@ -17,10 +17,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/router/gate"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/router/gate"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // What the second security review of D350 asked for: a copied disk, connections

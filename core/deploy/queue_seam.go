@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lu2000luk/kild/core/activator"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/activator"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // ErrNotServing is Address's answer for a service with no active or

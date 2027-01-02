@@ -20,10 +20,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/nodes"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/nodes"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
 )
 
 // Real packets: every machine is a network namespace with its own net/bridge

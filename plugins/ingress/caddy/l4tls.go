@@ -10,8 +10,8 @@ import (
 
 	caddyv2 "github.com/caddyserver/caddy/v2"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	rules "github.com/oxums/kild/core/router"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // L4 routes with tls_terminate (D317): TCP services such as a KV's Redis

@@ -17,7 +17,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/router"
+	"github.com/oxums/kild/core/router"
 )
 
 // Version names this bundle of lists; a preset rule records it in its name.
@@ -58,7 +58,7 @@ var Lists = []List{
 		UserAgents:  []string{"UptimeRobot", "Pingdom", "StatusCake", "Better Stack", "BetterUptime", "Site24x7", "Datadog/Synthetics", "Checkly"}},
 	{ID: "libraries", Name: "HTTP libraries",
 		Description: "Programs rather than browsers. Blocking them also blocks API clients and webhooks that use them.",
-		UserAgents:  []string{"curl/", "Wget/", "python-requests", "Go-http-client", "axios/", "node-fetch", "okhttp", "Java/", "libwww-perl", "aiohttp", "python-httpx",
+		UserAgents: []string{"curl/", "Wget/", "python-requests", "Go-http-client", "axios/", "node-fetch", "okhttp", "Java/", "libwww-perl", "aiohttp", "python-httpx",
 			"Python-urllib", "undici", "PostmanRuntime", "insomnia", "HTTPie"}},
 	{ID: "headless", Name: "Headless browsers",
 		Description: "Browsers driven by a program (tests, scrapers, screenshot services) that keep their default user agent.",

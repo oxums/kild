@@ -13,8 +13,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/router/gate"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/router/gate"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // The WAF inside n/caddy (D217): a route in block mode, one in detect-only

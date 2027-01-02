@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // The P2 observability demo (OXU-643): real o/victoria (logs, metrics,

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // prober runs a workload's health check, Docker-style: failures in the start

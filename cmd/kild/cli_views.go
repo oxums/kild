@@ -12,8 +12,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/lu2000luk/kild/core/layers"
-	"github.com/lu2000luk/kild/core/router"
+	"github.com/oxums/kild/core/layers"
+	"github.com/oxums/kild/core/router"
 )
 
 // rawJSON keeps the bytes a view was decoded from. Its MarshalJSON is promoted

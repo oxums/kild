@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/templates"
-	bundled "github.com/lu2000luk/kild/templates"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/templates"
+	bundled "github.com/oxums/kild/templates"
 )
 
 func recorded(t *testing.T) map[string][]string {

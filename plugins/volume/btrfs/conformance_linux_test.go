@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/plugins/volume/btrfs"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/plugins/volume/btrfs"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // The volume suite on a real btrfs filesystem, with quotas off and on.

@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/store/sqlite/sqlrw"
+	"github.com/oxums/kild/core/store/sqlite/sqlrw"
 )
 
 // sequenceTable stands in for SQLite's sqlite_sequence (the outbox's HeadSeq):

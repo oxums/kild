@@ -5,10 +5,10 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/keep"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/keep"
+	"github.com/oxums/kild/core/store"
 )
 
 // Retains reports whether a setting has a say in what retention deletes.

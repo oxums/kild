@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/telemetry"
-	_ "github.com/lu2000luk/kild/plugins/telemetry/fake" // o/fake: the store logs are shipped to
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/telemetry"
+	_ "github.com/oxums/kild/plugins/telemetry/fake" // o/fake: the store logs are shipped to
 )
 
 // Lines past the in-memory ring come back from the telemetry store, with

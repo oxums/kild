@@ -21,7 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/danielgtaylor/huma/v2"
 
-	kconnect "github.com/lu2000luk/kild/core/connect"
+	kconnect "github.com/oxums/kild/core/connect"
 )
 
 // connectStreams holds the open http-mode WebSockets of each device.

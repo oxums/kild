@@ -54,10 +54,10 @@ kild conformance uv run main.py
 </TabItem>
 <TabItem label="TypeScript">
 
-There is no project to generate. Work in the SDK's own folder and start from a copy of [`hello.ts`](https://github.com/lu2000luk/kild/blob/master/sdk/ts/example/hello.ts):
+There is no project to generate. Work in the SDK's own folder and start from a copy of [`hello.ts`](https://github.com/oxums/kild/blob/master/sdk/ts/example/hello.ts):
 
 ```sh
-git clone --depth 1 https://github.com/lu2000luk/kild
+git clone --depth 1 https://github.com/oxums/kild
 cd kild/sdk/ts
 npm install
 cp example/hello.ts example/my-proxy.ts
@@ -73,12 +73,12 @@ There is no project to generate: a component is one `main.go`. Save the one [bel
 
 ```sh
 go mod init my-proxy
-go get github.com/lu2000luk/kild/sdk/go
+go get github.com/oxums/kild/sdk/go
 go build -o my-proxy .        # on Windows: -o my-proxy.exe
 kild conformance ./my-proxy   # on Windows: ./my-proxy.exe
 ```
 
-That one is shortened, so three checks fail with `unimplemented`. A complete one is [Kild's own example](https://github.com/lu2000luk/kild/blob/master/plugins/egress/fake/fake.go).
+That one is shortened, so three checks fail with `unimplemented`. A complete one is [Kild's own example](https://github.com/oxums/kild/blob/master/plugins/egress/fake/fake.go).
 
 </TabItem>
 </Tabs>
@@ -253,10 +253,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
-	"github.com/lu2000luk/kild/gen/kild/egress/v1/egressv1connect"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	egressv1 "github.com/oxums/kild/gen/kild/egress/v1"
+	"github.com/oxums/kild/gen/kild/egress/v1/egressv1connect"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 type config struct {
@@ -305,7 +305,7 @@ func main() {
 </TabItem>
 </Tabs>
 
-The settings form in the dashboard is made from the schema. Give every setting a default, so the form can be saved as it is. More about each part: [Rust](https://github.com/lu2000luk/kild/tree/master/sdk/rust), [Python](https://github.com/lu2000luk/kild/tree/master/sdk/python), [TypeScript](https://github.com/lu2000luk/kild/tree/master/sdk/ts), [Go](https://github.com/lu2000luk/kild/tree/master/sdk/go). The calls of each kind are in [`proto/kild`](https://github.com/lu2000luk/kild/tree/master/proto/kild).
+The settings form in the dashboard is made from the schema. Give every setting a default, so the form can be saved as it is. More about each part: [Rust](https://github.com/oxums/kild/tree/master/sdk/rust), [Python](https://github.com/oxums/kild/tree/master/sdk/python), [TypeScript](https://github.com/oxums/kild/tree/master/sdk/ts), [Go](https://github.com/oxums/kild/tree/master/sdk/go). The calls of each kind are in [`proto/kild`](https://github.com/oxums/kild/tree/master/proto/kild).
 
 ## Errors people can use
 
@@ -468,7 +468,7 @@ Find the text you see. "…" stands for a part that is different every time.
 | `no conformance suite for kind …` | `kind` is misspelled in the component, or its suite is only in the full `kild` of a Linux server. `kild conformance --list` shows the kinds yours has |
 | `This kild cannot run WebAssembly` | You have the `kild` for clients. Check the component as a program, or run this on a Linux server |
 | `… is WebAssembly, which no system starts by itself` | Add `--wasm` |
-| ✗ with `unimplemented` | Your component leaves out that call. Write it: the names are in [`proto/kild`](https://github.com/lu2000luk/kild/tree/master/proto/kild) |
+| ✗ with `unimplemented` | Your component leaves out that call. Write it: the names are in [`proto/kild`](https://github.com/oxums/kild/tree/master/proto/kild) |
 | ✗ `schema-renders` | The settings form cannot show the schema. The line under it names the setting and what is wrong with it |
 | ✗ `defaults-valid`, "default config rejected at …" | Without any change by the user the settings are not valid. Give that setting a `default` that passes |
 | ✗ with `conformance.scenario.timeout` | One check took longer than a minute. Find the call that waits, or allow more: `--timeout 5m` |

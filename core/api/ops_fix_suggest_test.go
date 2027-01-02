@@ -13,12 +13,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/gen/kild/ai/v1/aiv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // model is a provider that calls suggest_fixes with what a test says, one after the other, and keeps what it was asked.

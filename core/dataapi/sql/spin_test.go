@@ -17,11 +17,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/dataapi"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
-	"github.com/lu2000luk/kild/plugins/function/wasm"
-	"github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/dataapi"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/oxums/kild/plugins/function/wasm"
+	"github.com/oxums/kild/sdk/go"
 )
 
 // TestSpinPostgresReal: a component built against Spin's own Postgres interface

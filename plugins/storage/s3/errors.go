@@ -11,7 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/minio/minio-go/v7"
 
-	"github.com/lu2000luk/kild/plugins/storage/internal/blob"
+	"github.com/oxums/kild/plugins/storage/internal/blob"
 )
 
 // where names what a call was about, for NotFound messages.

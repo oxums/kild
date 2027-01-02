@@ -3,8 +3,8 @@ package deploy
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/domain"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/domain"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // RouteMeta says where an HTTP route's resource lives.

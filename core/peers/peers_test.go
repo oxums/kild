@@ -18,14 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/monitors/checks"
-	"github.com/lu2000luk/kild/core/monitors/probe"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	"github.com/lu2000luk/kild/core/tokens"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/monitors/checks"
+	"github.com/oxums/kild/core/monitors/probe"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/tokens"
 )
 
 const (

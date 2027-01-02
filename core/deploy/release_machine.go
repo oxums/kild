@@ -13,11 +13,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/logmark"
-	"github.com/lu2000luk/kild/core/store"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/logmark"
+	"github.com/oxums/kild/core/store"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // KindRollout is the record kind of a release (id: the new deployment's id).

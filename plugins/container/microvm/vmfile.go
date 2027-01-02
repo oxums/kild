@@ -14,8 +14,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
-	"github.com/lu2000luk/kild/plugins/container/container"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
+	"github.com/oxums/kild/plugins/container/container"
 )
 
 // annConfig names the vmFile in the OCI spec: all that the runtime reads of it.

@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/gate"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	rules "github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/router/gate"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Model is what a router's templates render. Field names are the template

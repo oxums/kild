@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/helpers"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/helpers"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/vars"
 )
 
 // View models: the shapes the dashboard renders (web/src/api/types.ts). Each

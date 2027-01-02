@@ -32,7 +32,7 @@ builds:
     ldflags:
       - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .CommitDate }}
       # The download site the release workflow publishes to (R2); the self-updater defaults to it. Empty: GitHub releases.
-      - -X github.com/lu2000luk/kild/core/update.DefaultBaseURL={{ envOrDefault "KILD_DOWNLOAD_URL" "" }}
+      - -X github.com/oxums/kild/core/update.DefaultBaseURL={{ envOrDefault "KILD_DOWNLOAD_URL" "" }}
     mod_timestamp: "{{ .CommitTimestamp }}" # reproducible builds
 
   # The slim client-only CLI (D175): the same source built with -tags usercli, so
@@ -52,7 +52,7 @@ builds:
     tags: [usercli]
     ldflags:
       - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .CommitDate }}
-      - -X github.com/lu2000luk/kild/core/update.DefaultBaseURL={{ envOrDefault "KILD_DOWNLOAD_URL" "" }}
+      - -X github.com/oxums/kild/core/update.DefaultBaseURL={{ envOrDefault "KILD_DOWNLOAD_URL" "" }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:

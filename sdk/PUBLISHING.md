@@ -8,7 +8,7 @@
 
 [`packages.yml`](../.github/workflows/packages.yml) does all of it. On every change it builds the packages and uses each one from its file in an empty folder, on the oldest Node, Python and Rust it says it works with and on a current one. Uploading is the same run started by hand, for one package at a time, after a person has approved it. Each registry trusts that workflow, so no token is kept anywhere.
 
-Go needs no upload: `go get github.com/lu2000luk/kild/sdk/kv` reads this repository. The sandbox clients (`sdk/clients`) are not published. The Terraform provider has [its own page](terraform/PUBLISHING.md).
+Go needs no upload: `go get github.com/oxums/kild/sdk/kv` reads this repository. The sandbox clients (`sdk/clients`) are not published. The Terraform provider has [its own page](terraform/PUBLISHING.md).
 
 **An upload cannot be undone.** A version can never be uploaded twice, not even after it was deleted, and a name should be taken for given away.
 

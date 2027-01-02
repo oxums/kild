@@ -17,9 +17,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/sdk/go/portfwd"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/sdk/go/portfwd"
 )
 
 // Virtual machines (D368), as c/kvm runs them: one workload that is changed in

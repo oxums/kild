@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // own is the service's own cache, the zero value when it shares the common one.

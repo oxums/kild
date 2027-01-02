@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // TestCallWaitsForItsSlot: a call that says how long it waits begins within that time and has all of its own time

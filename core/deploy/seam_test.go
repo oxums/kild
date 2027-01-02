@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
 )
 
 // TestVolumeGroup: a volume in a size group (D48) is created in the driver's

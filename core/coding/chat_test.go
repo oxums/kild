@@ -18,13 +18,13 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	aifake "github.com/lu2000luk/kild/plugins/ai/fake"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	aifake "github.com/oxums/kild/plugins/ai/fake"
 )
 
 // talk is a workspace whose model says nothing before the test lets it.
@@ -32,7 +32,7 @@ type talk struct {
 	*bench
 	id    string
 	asked chan *aiv1.StreamRequest
-	lets  chan error // nil: it answers; else it fails with this
+	lets  chan error   // nil: it answers; else it fails with this
 	open  atomic.Int64 // requests the model has not ended
 
 	mu    sync.Mutex

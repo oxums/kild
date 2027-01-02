@@ -14,13 +14,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/store"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	cfake "github.com/lu2000luk/kild/plugins/container/fake"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/store"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	cfake "github.com/oxums/kild/plugins/container/fake"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // fakeHub is Docker Hub, and cr.hf.co, with an index per image: repository to the architectures it has.

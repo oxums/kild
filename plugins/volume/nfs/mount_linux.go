@@ -3,7 +3,7 @@ package nfs
 import (
 	"context"
 	"fmt"
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/hostreq"
 	"os"
 	"os/exec"
 )

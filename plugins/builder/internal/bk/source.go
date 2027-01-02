@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/gitauth"
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/plugins/gitauth"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 // Checkout is a source on disk.

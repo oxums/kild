@@ -7,8 +7,8 @@ import (
 	"connectrpc.com/connect"
 	"connectrpc.com/grpchealth"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/gen/kild/component/v1/componentv1connect"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/gen/kild/component/v1/componentv1connect"
 )
 
 func componentClient(t *T) componentv1connect.ComponentServiceClient {

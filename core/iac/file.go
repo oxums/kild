@@ -31,7 +31,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Version is the file format this binary reads and writes.

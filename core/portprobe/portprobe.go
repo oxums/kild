@@ -37,7 +37,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lu2000luk/kild/core/netx"
+	"github.com/oxums/kild/core/netx"
 )
 
 const (

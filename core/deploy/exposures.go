@@ -7,8 +7,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/domain"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/domain"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Exposures (D88): n/cf and n/ts publish a service without a public port.

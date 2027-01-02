@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/tailscale"
-	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
-	"github.com/lu2000luk/kild/plugins/ingress/cf/cftest"
+	"github.com/oxums/kild/core/tailscale"
+	"github.com/oxums/kild/core/tailscale/tailscaletest"
+	"github.com/oxums/kild/plugins/ingress/cf/cftest"
 )
 
 // P3 net (docs/28, net agent; D88, D89). Public API only. The outside world

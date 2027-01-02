@@ -3,7 +3,7 @@ package caddy
 import (
 	caddyv2 "github.com/caddyserver/caddy/v2"
 
-	"github.com/lu2000luk/kild/core/router/waf" // also registers the gate's waf check
+	"github.com/oxums/kild/core/router/waf" // also registers the gate's waf check
 )
 
 // The WAF in n/caddy (D217, D297): Coraza with the OWASP Core Rule Set runs

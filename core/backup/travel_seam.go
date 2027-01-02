@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // Seam to core/timetravel (D379: a whole environment back to one moment). The

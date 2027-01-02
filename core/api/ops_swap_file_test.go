@@ -15,12 +15,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/nodes/nodetest"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
 )
 
 const swapPath = "/var/lib/kild-agent/kild-swap/swapfile"

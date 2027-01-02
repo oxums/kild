@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 func ep(addr, dep, replica string) *ingressv1.Endpoint {

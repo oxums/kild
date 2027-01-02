@@ -58,8 +58,8 @@
 package containerv1
 
 import (
-	v1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	v11 "github.com/lu2000luk/kild/gen/kild/files/v1"
+	v1 "github.com/oxums/kild/gen/kild/component/v1"
+	v11 "github.com/oxums/kild/gen/kild/files/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -7784,7 +7784,7 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\fListVmImages\x12&.kild.container.v1.ListVmImagesRequest\x1a'.kild.container.v1.ListVmImagesResponse\x12U\n" +
 	"\bExportVm\x12\".kild.container.v1.ExportVmRequest\x1a#.kild.container.v1.ExportVmResponse0\x01\x12U\n" +
 	"\bImportVm\x12\".kild.container.v1.ImportVmRequest\x1a#.kild.container.v1.ImportVmResponse(\x01\x12_\n" +
-	"\fVmScreenshot\x12&.kild.container.v1.VmScreenshotRequest\x1a'.kild.container.v1.VmScreenshotResponseB=Z;github.com/lu2000luk/kild/gen/kild/container/v1;containerv1b\x06proto3"
+	"\fVmScreenshot\x12&.kild.container.v1.VmScreenshotRequest\x1a'.kild.container.v1.VmScreenshotResponseB=Z;github.com/oxums/kild/gen/kild/container/v1;containerv1b\x06proto3"
 
 var (
 	file_kild_container_v1_container_proto_rawDescOnce sync.Once

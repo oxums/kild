@@ -12,9 +12,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // devFakes are the fake components kild dev starts on first run, one per kind.

@@ -23,9 +23,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/issues/envelope"
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/issues/envelope"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // StreamSDK is the stream of an occurrence that an SDK sent.

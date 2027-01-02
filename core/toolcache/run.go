@@ -8,10 +8,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/telemetry"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/telemetry"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // limiter is a token bucket per token fingerprint (GCRA-style: one time

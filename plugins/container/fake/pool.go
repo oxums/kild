@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // A pretend warm pool (D359), as c/microvm has it, with warmPool on: held

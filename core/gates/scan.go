@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
 )
 
 // SetScan installs the image scan's verdict (core/scan, D203) behind Check,

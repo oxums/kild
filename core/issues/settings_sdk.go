@@ -3,7 +3,7 @@ package issues
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Settings of errors that SDKs send (D384), and of source maps. Whether a service takes them is

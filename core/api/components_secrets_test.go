@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	"github.com/lu2000luk/kild/plugins/ai/openai"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store/sqlite"
+	"github.com/oxums/kild/plugins/ai/openai"
 )
 
 func TestComponentSecretsSealedAtRest(t *testing.T) {

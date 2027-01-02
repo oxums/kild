@@ -6,10 +6,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // TestWrittenWhileNoted: something else is noted about a volume between a deployment making it and noting that.

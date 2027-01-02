@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Every config setting of every kind declares its impact (D74).

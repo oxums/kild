@@ -10,9 +10,9 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	"go.uber.org/zap"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/gate"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	rules "github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/router/gate"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // The edge gate in n/caddy (D197): the http.handlers.kild_gate module runs

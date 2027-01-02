@@ -14,10 +14,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
-	"github.com/lu2000luk/kild/gen/kild/node/v1/nodev1connect"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes/link"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/gen/kild/node/v1/nodev1connect"
 )
 
 // Whether this machine connects over TCP or over HTTP is a person's choice (D426),

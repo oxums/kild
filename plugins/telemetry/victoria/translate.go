@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/telemetry/query"
+	"github.com/oxums/kild/core/telemetry/query"
 )
 
 // attrPrefix marks a LogRecord attribute stored as a VictoriaLogs field.

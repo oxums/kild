@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 var aliasRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)

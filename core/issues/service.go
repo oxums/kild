@@ -37,9 +37,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/projdb"
 )
 
 var instance = config.Instance

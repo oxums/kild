@@ -18,9 +18,9 @@ import (
 	"sync"
 	"time"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/plugins/function/internal/isolate"
-	"github.com/lu2000luk/kild/sdk/go/fnstream"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/plugins/function/internal/isolate"
+	"github.com/oxums/kild/sdk/go/fnstream"
 )
 
 // The control protocol: tools/f-wasm/README.md, src/config.rs and

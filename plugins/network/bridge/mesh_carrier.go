@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // Where UDP does not get through (D427). Between the server and a node there may

@@ -10,11 +10,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/gen/kild/source/v1/sourcev1connect"
 )
 
 func TestSplitRepo(t *testing.T) {

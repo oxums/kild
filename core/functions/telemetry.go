@@ -22,12 +22,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dataapi"
-	"github.com/lu2000luk/kild/core/otlp"
-	"github.com/lu2000luk/kild/core/telemetry"
-	"github.com/lu2000luk/kild/core/tracectx"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dataapi"
+	"github.com/oxums/kild/core/otlp"
+	"github.com/oxums/kild/core/telemetry"
+	"github.com/oxums/kild/core/tracectx"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 var (

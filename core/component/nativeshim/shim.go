@@ -39,9 +39,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/gen/kild/component/v1/componentv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/gen/kild/component/v1/componentv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // HealthMethod is the optional health call; a library answering Unimplemented counts as healthy.

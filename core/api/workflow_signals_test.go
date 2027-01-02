@@ -21,8 +21,8 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
-	"github.com/lu2000luk/kild/gen/kild/telemetry/v1/telemetryv1connect"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/gen/kild/telemetry/v1/telemetryv1connect"
 )
 
 // observed gives an app with workflows a telemetry store, and the way into it that no page has.

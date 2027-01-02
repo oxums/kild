@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/helpers"
 )
 
 // What a VM is started with: Firecracker and its jailer, the guest's kernel

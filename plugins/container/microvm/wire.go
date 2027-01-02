@@ -19,8 +19,8 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
-	"github.com/lu2000luk/kild/plugins/container/vmnet"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
+	"github.com/oxums/kild/plugins/container/vmnet"
 )
 
 // The host's side of kild.guest.v1. Everything read here was written by a

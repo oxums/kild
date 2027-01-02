@@ -22,11 +22,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/test/conformance"
 )
 
 func testConfig() Config {

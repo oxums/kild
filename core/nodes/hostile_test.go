@@ -14,12 +14,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store/sqlite"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // What a security review of D350 asked for: races around taking a node's place,

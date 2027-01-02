@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // Install is one kild installed by scripts/install.sh, read from its systemd

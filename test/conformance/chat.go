@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
-	"github.com/lu2000luk/kild/gen/kild/chat/v1/chatv1connect"
+	chatv1 "github.com/oxums/kild/gen/kild/chat/v1"
+	"github.com/oxums/kild/gen/kild/chat/v1/chatv1connect"
 )
 
 // The chat suite (D209, D259): a platform refuses every request it cannot

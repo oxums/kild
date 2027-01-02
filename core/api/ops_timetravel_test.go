@@ -33,14 +33,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/kvs"
-	"github.com/lu2000luk/kild/core/rotation"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/workflows"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/kvs"
+	"github.com/oxums/kild/core/rotation"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/workflows"
 )
 
 // travels is an environment with data that goes back in time.

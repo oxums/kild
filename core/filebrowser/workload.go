@@ -1,6 +1,6 @@
 package filebrowser
 
-import "github.com/lu2000luk/kild/core/terminal"
+import "github.com/oxums/kild/core/terminal"
 
 // WorkloadTarget is the file target of a workload outside the canvas (a
 // sandbox, core/sandbox): its whole filesystem, nothing persistent marked.

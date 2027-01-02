@@ -12,7 +12,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/lu2000luk/kild/core/dataapi"
+	"github.com/oxums/kild/core/dataapi"
 )
 
 // problem is an answer that is not rows (RFC 9457).

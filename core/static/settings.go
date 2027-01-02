@@ -3,8 +3,8 @@ package static
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/flags"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/flags"
 )
 
 // Flag turns static sites on or off (features.static, D208).

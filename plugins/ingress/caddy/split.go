@@ -8,8 +8,8 @@ import (
 	caddyv2 "github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/ingress/internal/split"
 )
 
 // The release split (D196). A route with HttpRoute.split proxies through a

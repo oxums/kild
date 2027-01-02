@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // Every command somebody can read in the catalog was looked at (D399): it is a

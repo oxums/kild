@@ -14,14 +14,14 @@ import (
 	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/telemetry"
-	"github.com/lu2000luk/kild/core/telemetry/ql"
-	"github.com/lu2000luk/kild/core/telemetry/query"
-	"github.com/lu2000luk/kild/core/workflows"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
-	"github.com/lu2000luk/kild/gen/kild/telemetry/v1/telemetryv1connect"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/telemetry"
+	"github.com/oxums/kild/core/telemetry/ql"
+	"github.com/oxums/kild/core/telemetry/query"
+	"github.com/oxums/kild/core/workflows"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/gen/kild/telemetry/v1/telemetryv1connect"
 )
 
 var (

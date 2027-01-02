@@ -6,8 +6,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/gen/kild/ingress/v1/ingressv1connect"
 )
 
 // portRouter is a node's router whose port another program has while taken is true.

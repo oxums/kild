@@ -18,11 +18,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/emulation"
-	"github.com/lu2000luk/kild/core/helpers"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/emulation"
+	"github.com/oxums/kild/core/helpers"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // fakeKernel is a machine's list of handlers, which a reboot empties.

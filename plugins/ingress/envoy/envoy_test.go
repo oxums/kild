@@ -7,9 +7,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/plugins/ingress/internal/tmpl"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/plugins/ingress/internal/tmpl"
+	"github.com/oxums/kild/test/conformance"
 )
 
 func TestConformance(t *testing.T) {

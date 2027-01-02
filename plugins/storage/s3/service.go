@@ -17,9 +17,9 @@ import (
 	"connectrpc.com/connect"
 	"github.com/minio/minio-go/v7"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
-	"github.com/lu2000luk/kild/plugins/storage/internal/blob"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
+	"github.com/oxums/kild/plugins/storage/internal/blob"
 )
 
 // singlePutMax is S3's largest single PUT; bigger objects go in parts.

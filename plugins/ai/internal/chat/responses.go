@@ -22,8 +22,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/plugins/ai/internal/kit"
 )
 
 // input turns contract messages into Responses input items.

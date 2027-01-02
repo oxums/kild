@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
 )
 
 // Sample is a queue's state at one moment, for its card sparkline and the

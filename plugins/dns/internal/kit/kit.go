@@ -18,11 +18,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	"github.com/lu2000luk/kild/gen/kild/dns/v1/dnsv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
+	"github.com/oxums/kild/gen/kild/dns/v1/dnsv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 // Provider is one DNS provider's API. Zone names come without a trailing

@@ -8,12 +8,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/webhooks"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/webhooks"
 )
 
 // Record kinds.
@@ -172,8 +172,8 @@ type runRecord struct {
 	Attachment string `json:"attachment,omitempty"` // the event, quoted (quote.go)
 	// Workspace is its automation's as it began, with the source that was chosen: what somebody makes of that meanwhile is for the next run.
 	Workspace AutomationWorkspace `json:"workspace,omitzero"`
-	Unpriced   string `json:"unpriced,omitempty"`   // a turn's cost is not known, and why
-	Before     string `json:"before,omitempty"`     // the task of the attempt a restart cut off
+	Unpriced  string              `json:"unpriced,omitempty"` // a turn's cost is not known, and why
+	Before    string              `json:"before,omitempty"`   // the task of the attempt a restart cut off
 }
 
 // over reports a run nothing moves on from.

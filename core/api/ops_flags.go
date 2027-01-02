@@ -12,12 +12,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/flags"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/flags"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
 )
 
 // Surfaces gated by a config entry since P3 wave 1, listed as flags without touching their code.

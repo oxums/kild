@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 func tgz(t *testing.T, hs ...tar.Header) []byte {

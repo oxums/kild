@@ -14,9 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/flags"
-	"github.com/lu2000luk/kild/core/telemetry/ql"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/flags"
+	"github.com/oxums/kild/core/telemetry/ql"
 )
 
 // Flag turns saved queries and log-based metrics on or off (flags.queries).

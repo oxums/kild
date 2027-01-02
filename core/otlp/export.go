@@ -22,9 +22,9 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/telemetry/otlpenc"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/telemetry/otlpenc"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // Exporters forward a copy of every record Kild collects (docs/09 "OpenTelemetry

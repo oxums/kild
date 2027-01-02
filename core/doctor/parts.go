@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Part is one line of "What works on this machine": the parts of Kild that are

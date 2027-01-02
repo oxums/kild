@@ -27,8 +27,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/issues/sourcemap"
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/issues/sourcemap"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // Where a map's file is (maps.store).

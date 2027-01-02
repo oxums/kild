@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	"github.com/oxums/kild/core/nodes/nodetest"
 )
 
 // P4b ports through another server (docs/36, D436 to D438) through the public API. The second machine is a pretend one,

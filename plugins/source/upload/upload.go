@@ -19,7 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	"github.com/oxums/kild/sdk/go/schema"
 	"io"
 	"net/http"
 	"net/url"
@@ -35,10 +35,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/gen/kild/source/v1/sourcev1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "g/upload"

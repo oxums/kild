@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/oxums/kild/core/deploy"
 )
 
 // Versions of an app with workflows (D434), over the REST API and with the real deploy engine.

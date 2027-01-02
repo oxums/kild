@@ -13,19 +13,19 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/buildnodes"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/fixes"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/logmark"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/store"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/buildnodes"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/fixes"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/logmark"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/store"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
 )
 
 var commitLike = regexp.MustCompile(`^[0-9a-f]{7,40}$`)

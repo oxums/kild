@@ -14,7 +14,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"github.com/lu2000luk/kild/core/dbx"
+	"github.com/oxums/kild/core/dbx"
 )
 
 var mysqlFamily = engine{ensure: myEnsure, connect: myConnect, revoke: myRevoke}

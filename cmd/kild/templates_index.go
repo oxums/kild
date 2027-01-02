@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/templates"
+	"github.com/oxums/kild/core/templates"
 )
 
 // kild gen-templates-index writes templates/index.json, the hub's bundled

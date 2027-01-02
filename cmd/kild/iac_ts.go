@@ -45,13 +45,13 @@ import (
 	"github.com/dustin/go-humanize"
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/iac"
-	"github.com/lu2000luk/kild/core/iac/ts"
-	"github.com/lu2000luk/kild/core/templates"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/iac"
+	"github.com/oxums/kild/core/iac/ts"
+	"github.com/oxums/kild/core/templates"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 //go:embed iac_eval.mjs

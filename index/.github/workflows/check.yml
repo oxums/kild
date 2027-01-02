@@ -21,7 +21,7 @@ jobs:
       # so the check never changes under you. ("go install" does not work: Kild's go.mod has a replace.)
       - uses: actions/checkout@v4
         with:
-          repository: lu2000luk/kild
+          repository: oxums/kild
           ref: master
           path: .kild
           persist-credentials: false

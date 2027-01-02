@@ -1,6 +1,6 @@
 package registry
 
-import "github.com/lu2000luk/kild/core/config"
+import "github.com/oxums/kild/core/config"
 
 // Credentials is the basic auth the embedded registry asks for
 // (registry.auth.*), for in-process readers such as the image scan; empty

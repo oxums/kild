@@ -22,7 +22,7 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy"
 	"github.com/coder/websocket"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // The lab's times are far apart, so that a busy machine does not blur which of

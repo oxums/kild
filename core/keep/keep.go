@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/helpers"
 )
 
 // Loss is what one place loses.

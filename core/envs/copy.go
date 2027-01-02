@@ -24,11 +24,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/dns"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/vars"
 	"github.com/oklog/ulid/v2"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/dns"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/vars"
 )
 
 // Note kinds: what a copy left out or changed, for the user to review.

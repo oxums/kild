@@ -14,9 +14,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/sandbox"
 )
 
 // SandboxMetrics is a sandbox's metric history.

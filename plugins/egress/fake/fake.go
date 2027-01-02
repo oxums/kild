@@ -21,12 +21,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
-	"github.com/lu2000luk/kild/gen/kild/egress/v1/egressv1connect"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/plugins/internal/state"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	egressv1 "github.com/oxums/kild/gen/kild/egress/v1"
+	"github.com/oxums/kild/gen/kild/egress/v1/egressv1connect"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/plugins/internal/state"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 const ID = "e/fake"

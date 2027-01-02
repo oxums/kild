@@ -6,8 +6,8 @@ package main
 // or components, so it always runs in user mode.
 
 import (
-	"github.com/lu2000luk/kild/core/component/index"
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/component/index"
+	"github.com/oxums/kild/core/config"
 )
 
 const slimBuild = true

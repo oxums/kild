@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/ingress/internal/base"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/ingress/internal/base"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const (

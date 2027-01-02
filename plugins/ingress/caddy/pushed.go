@@ -23,8 +23,8 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddytls"
 	"github.com/caddyserver/certmagic"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	rules "github.com/oxums/kild/core/router"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Certificates of a router on another machine than the core (D356). One router

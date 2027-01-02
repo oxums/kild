@@ -16,15 +16,15 @@ import (
 	"os"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 
 	// ui.* settings registered next to their features (e.g. core/api/ops_sources_ui.go) count too.
-	_ "github.com/lu2000luk/kild/core/api"
+	_ "github.com/oxums/kild/core/api"
 
 	// The packages with settings that only cmd/kild imports. Its own few (server.go) come with the server's answer.
-	_ "github.com/lu2000luk/kild/core/store/mysql"
-	_ "github.com/lu2000luk/kild/core/store/postgres"
-	_ "github.com/lu2000luk/kild/test/conformance"
+	_ "github.com/oxums/kild/core/store/mysql"
+	_ "github.com/oxums/kild/core/store/postgres"
+	_ "github.com/oxums/kild/test/conformance"
 )
 
 func tsType(d *config.Def) string {

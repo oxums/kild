@@ -38,12 +38,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
-	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
-	"github.com/lu2000luk/kild/plugins/internal/forge"
-	"github.com/lu2000luk/kild/plugins/storage/local"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
+	"github.com/oxums/kild/gen/kild/storage/v1/storagev1connect"
+	"github.com/oxums/kild/plugins/internal/forge"
+	"github.com/oxums/kild/plugins/storage/local"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "s/hf"

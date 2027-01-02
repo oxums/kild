@@ -32,13 +32,13 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/config"
-	kconnect "github.com/lu2000luk/kild/core/connect"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/store"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/oxums/kild/core/config"
+	kconnect "github.com/oxums/kild/core/connect"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/store"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
 )
 
 const (

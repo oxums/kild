@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Access policies are checked when staged (D199): what a policy needs of the

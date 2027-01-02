@@ -11,11 +11,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
-	"github.com/lu2000luk/kild/plugins/function/internal/manifest"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/oxums/kild/plugins/function/internal/manifest"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // Plugin builds the component for one runtime: both isolate runners are this

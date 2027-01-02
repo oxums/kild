@@ -8,13 +8,13 @@ import (
 	"sort"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/flags"
-	"github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/gate"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/flags"
+	"github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/router/gate"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // The edge gate's settings (D197, D198, D200). The rate settings that size

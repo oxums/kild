@@ -15,9 +15,9 @@ if [ -n "$hits" ]; then
 	printf '  %s\n' $hits >&2
 	echo "  who imports them:" >&2
 	go list -deps -tags usercli -f '{{.ImportPath}}: {{join .Imports " "}}' ./cmd/kild |
-		grep -E "^github.com/lu2000luk/kild/" | grep -E " [^ ]*/(core/(api|store|deploy|agent)|plugins)( |/|\$)" | sed 's#github.com/lu2000luk/kild/##g; s/^/    /' | cut -c1-200 >&2
+		grep -E "^github.com/oxums/kild/" | grep -E " [^ ]*/(core/(api|store|deploy|agent)|plugins)( |/|\$)" | sed 's#github.com/oxums/kild/##g; s/^/    /' | cut -c1-200 >&2
 	echo "  fix: gate the file with //go:build !usercli, or use a local view struct (cmd/kild/cli_views.go)" >&2
 	exit 1
 fi
 go vet -tags usercli ./cmd/kild
-echo "ok: the usercli build links no server code ($(printf '%s\n' "$deps" | grep -c '^github.com/lu2000luk/kild/') kild packages)"
+echo "ok: the usercli build links no server code ($(printf '%s\n' "$deps" | grep -c '^github.com/oxums/kild/') kild packages)"

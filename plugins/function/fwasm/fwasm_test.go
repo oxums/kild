@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/helpers"
 )
 
 // Kild gets the program by itself, a slow download goes on after the caller

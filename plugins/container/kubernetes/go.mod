@@ -1,13 +1,13 @@
-module github.com/lu2000luk/kild/plugins/container/kubernetes
+module github.com/oxums/kild/plugins/container/kubernetes
 
 go 1.26.10
 
-replace github.com/lu2000luk/kild => ../../..
+replace github.com/oxums/kild => ../../..
 
 require (
 	connectrpc.com/connect v1.21.1
 	github.com/containerd/containerd/v2 v2.2.1
-	github.com/lu2000luk/kild v0.0.0
+	github.com/oxums/kild v0.0.0
 	github.com/opencontainers/image-spec v1.1.1
 	google.golang.org/protobuf v1.36.12
 	k8s.io/api v0.37.4

@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/config"
-	lost "github.com/lu2000luk/kild/core/keep"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/config"
+	lost "github.com/oxums/kild/core/keep"
 )
 
 // RetainedKey is the setting that says how much log a primary keeps for a replica.

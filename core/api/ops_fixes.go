@@ -11,7 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/fixes"
+	"github.com/oxums/kild/core/fixes"
 )
 
 // FixCatalog is every known failure, in the order patterns are tried.

@@ -24,13 +24,13 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/core/store"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/functions"
+	"github.com/oxums/kild/core/store"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // functionCall reports a request to a function's HTTP trigger: functions.http.max_body

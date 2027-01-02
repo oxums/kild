@@ -9,10 +9,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
-	"github.com/lu2000luk/kild/plugins/volume/cow"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/gen/kild/volume/v1/volumev1connect"
+	"github.com/oxums/kild/plugins/volume/cow"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // withSnapshots wraps v/dir's plugin: the six snapshot calls go to a cow

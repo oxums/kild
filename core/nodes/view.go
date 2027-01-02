@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/update"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/update"
 )
 
 // Check is one thing a machine needs.

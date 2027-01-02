@@ -16,8 +16,8 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/registry"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/registry"
 )
 
 // NoApp is an App that cannot help with an owner's images although it is

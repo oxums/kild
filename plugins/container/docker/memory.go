@@ -3,7 +3,7 @@ package docker
 import (
 	"slices"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Memory policy (P2b). Docker has no memory.high setting, so there is no

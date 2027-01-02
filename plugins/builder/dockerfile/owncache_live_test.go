@@ -17,9 +17,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/layers"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/layers"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 func TestOwnCacheOfAService(t *testing.T) {

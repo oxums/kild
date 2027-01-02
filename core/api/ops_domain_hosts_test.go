@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // TestDomainHostsUnique (D153): a web host goes to one service in the

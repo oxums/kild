@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/swapfile"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/swapfile"
 )
 
 const (

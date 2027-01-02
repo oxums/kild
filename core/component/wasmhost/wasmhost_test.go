@@ -14,10 +14,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/component/nativeshim"
-	"github.com/lu2000luk/kild/core/component/wasmhost"
-	"github.com/lu2000luk/kild/core/component/wasmhost/wasmtest"
-	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
+	"github.com/oxums/kild/core/component/nativeshim"
+	"github.com/oxums/kild/core/component/wasmhost"
+	"github.com/oxums/kild/core/component/wasmhost/wasmtest"
+	egressv1 "github.com/oxums/kild/gen/kild/egress/v1"
 )
 
 func TestMain(m *testing.M) {

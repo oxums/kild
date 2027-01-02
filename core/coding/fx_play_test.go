@@ -27,12 +27,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/coding/fxlink"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	"github.com/lu2000luk/kild/sdk/go/cutoff"
-	"github.com/lu2000luk/kild/sdk/go/fsroot"
+	"github.com/oxums/kild/core/coding/fxlink"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	"github.com/oxums/kild/sdk/go/cutoff"
+	"github.com/oxums/kild/sdk/go/fsroot"
 )
 
 // What the tests of fx.go stand on: a sandbox whose commands are processes of

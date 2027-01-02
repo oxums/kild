@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/config"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // Spans the routers record for services with request tracing on (D462). They

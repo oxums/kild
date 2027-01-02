@@ -21,9 +21,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/helpers"
 )
 
 // Updater applies and rolls back updates of one install. It runs as root

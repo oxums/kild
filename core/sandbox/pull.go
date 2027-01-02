@@ -3,8 +3,8 @@ package sandbox
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/deploy"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // The image pull of a starting sandbox (D150): the backend reports it on the

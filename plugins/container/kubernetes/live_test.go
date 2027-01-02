@@ -28,12 +28,12 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/utils/ptr"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/portfwd"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/gen/kild/volume/v1/volumev1connect"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/portfwd"
 )
 
 // TestLive runs both components against a real cluster (scripts/test-kubernetes.sh),

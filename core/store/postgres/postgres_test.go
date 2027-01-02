@@ -4,11 +4,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/postgres"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	"github.com/lu2000luk/kild/core/store/sqlite/enginetest"
-	"github.com/lu2000luk/kild/core/store/storetest"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/postgres"
+	"github.com/oxums/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/store/sqlite/enginetest"
+	"github.com/oxums/kild/core/store/storetest"
 )
 
 func open(t *testing.T) *sqlite.Store { return enginetest.OpenPostgres(t) }

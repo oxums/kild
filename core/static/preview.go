@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // PreviewRoutePrefix starts a preview route's id after the site route's ("<res>:site").

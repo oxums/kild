@@ -3,7 +3,7 @@ package deploy
 import (
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 func TestDeployDiffSharedFiles(t *testing.T) {

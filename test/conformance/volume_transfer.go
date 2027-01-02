@@ -5,8 +5,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 
 // Volumes on several machines (D356): the fence, and copies between drivers.

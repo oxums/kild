@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 func files(kv ...string) []*functionv1.File {

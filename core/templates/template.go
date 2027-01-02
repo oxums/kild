@@ -31,9 +31,9 @@ import (
 	"github.com/dustin/go-humanize"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/superuser"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/superuser"
 )
 
 // FormatVersion is the x-kild format this binary reads and writes. A template

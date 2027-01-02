@@ -16,8 +16,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
-	"github.com/lu2000luk/kild/plugins/container/container"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
+	"github.com/oxums/kild/plugins/container/container"
 )
 
 // machine is the Firecracker process of a VM.

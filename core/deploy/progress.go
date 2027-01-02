@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // setProgressEvery paces the "still waiting" lines a starting deployment

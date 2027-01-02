@@ -3,8 +3,8 @@ package live
 import (
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/lu2000luk/kild/core/domain"
-	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	"github.com/oxums/kild/core/domain"
+	livev1 "github.com/oxums/kild/gen/kild/live/v1"
 )
 
 // KindResourceStatus events carry a JSON StatusChange (camelCase) and are sent typed.

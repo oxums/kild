@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Catalog is a set of loaded templates: the bundled gallery.

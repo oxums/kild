@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/monitors"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/monitors"
+	"github.com/oxums/kild/core/store"
 )
 
 func peerHarness(t *testing.T, opts ...func(*api.Options)) (*harness, *client) {

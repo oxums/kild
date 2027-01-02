@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/store"
 )
 
 // Config is a static site's settings: keys of its spec.config (the settings

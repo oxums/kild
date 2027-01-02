@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
-	imagevol "github.com/lu2000luk/kild/plugins/volume/image"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/volume/dir"
+	imagevol "github.com/oxums/kild/plugins/volume/image"
 )
 
 // TestBlockVolume: a VM gets the disk image of a volume that is leased to it,

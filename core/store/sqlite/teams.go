@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // Invites (core/teams), single sign-on (core/sso) and the audit log

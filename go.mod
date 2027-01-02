@@ -1,4 +1,4 @@
-module github.com/lu2000luk/kild
+module github.com/oxums/kild
 
 go 1.26.10
 

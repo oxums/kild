@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/config"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 func TestInvocationSpan(t *testing.T) {

@@ -34,4 +34,4 @@ Deploy (⌘S) builds a container image and switches every trigger to it once it 
 
 ## Learn more
 
-- Function languages: https://github.com/lu2000luk/kild/blob/master/site/src/content/docs/guides/function-languages.mdx
+- Function languages: https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/function-languages.mdx

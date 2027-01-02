@@ -8,10 +8,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 
 // volumeKey is the driver's id for a volume resource in one environment

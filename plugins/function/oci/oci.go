@@ -14,11 +14,11 @@ import (
 	"connectrpc.com/connect"
 	"github.com/distribution/reference"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
-	"github.com/lu2000luk/kild/plugins/function/internal/manifest"
-	"github.com/lu2000luk/kild/plugins/function/internal/process"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/oxums/kild/plugins/function/internal/manifest"
+	"github.com/oxums/kild/plugins/function/internal/process"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "f/oci"

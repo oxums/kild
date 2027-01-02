@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // What the dashboard asks while somebody moves through it never carries a function's code (D455); without code=false the answers stay whole.

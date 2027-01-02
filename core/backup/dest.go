@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/gen/kild/storage/v1/storagev1connect"
 )
 
 // Destination is where backup objects live: a local directory, an

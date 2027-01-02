@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/tailscale"
 )
 
 // Tailscale is optional: n/ts and e/ts use the host's own tailscaled (D109).

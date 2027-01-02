@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/gate"
+	"github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/router/gate"
 )
 
 const sqli = "/search?q=" + "1%27%20OR%20%271%27%3D%271" // 1' OR '1'='1

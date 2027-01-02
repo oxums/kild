@@ -7,11 +7,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lu2000luk/kild/core/analytics"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/kvs"
-	"github.com/lu2000luk/kild/core/timetravel"
-	"github.com/lu2000luk/kild/core/workflows"
+	"github.com/oxums/kild/core/analytics"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/kvs"
+	"github.com/oxums/kild/core/timetravel"
+	"github.com/oxums/kild/core/workflows"
 )
 
 // TravelHost is what going back in time has the server do.

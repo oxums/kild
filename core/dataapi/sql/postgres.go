@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgproto3"
 
-	"github.com/lu2000luk/kild/core/dbx"
+	"github.com/oxums/kild/core/dbx"
 )
 
 var postgres = engine{ensure: pgEnsure, connect: pgConnect, revoke: pgRevoke}

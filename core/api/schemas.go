@@ -10,16 +10,16 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/dustin/go-humanize"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/insight"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/superuser"
-	"github.com/lu2000luk/kild/core/timetravel"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/insight"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/superuser"
+	"github.com/oxums/kild/core/timetravel"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/sdk/go/schema"
 )
 
 // Config schemas of the P0 resource kinds (the Settings tab's form). Defaults

@@ -17,10 +17,10 @@ import (
 	"sort"
 	"strings"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/plugins/function/internal/isolate"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/plugins/function/internal/isolate"
+	"github.com/oxums/kild/plugins/hostreq"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "f/workerd"

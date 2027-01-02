@@ -20,7 +20,7 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Failover between machines (HttpRoute.failover, D356). A machine that loses

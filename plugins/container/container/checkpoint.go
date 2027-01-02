@@ -22,8 +22,8 @@ import (
 	"github.com/containerd/errdefs"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/gpu"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Checkpoints (D90): containerd's runc v2 shim implements the task

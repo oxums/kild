@@ -7,9 +7,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
-	"github.com/lu2000luk/kild/gen/kild/egress/v1/egressv1connect"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	egressv1 "github.com/oxums/kild/gen/kild/egress/v1"
+	"github.com/oxums/kild/gen/kild/egress/v1/egressv1connect"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // The egress suite (kild.egress.v1, D89): an egress component hands out one

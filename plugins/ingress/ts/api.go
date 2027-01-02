@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/oxums/kild/core/tailscale"
 )
 
 // api is the slice of the Tailscale API n/ts uses to define Tailscale

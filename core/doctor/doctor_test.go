@@ -10,7 +10,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/oxums/kild/core/secrets"
 )
 
 func fakeProbe(files map[string]string) *Probe {

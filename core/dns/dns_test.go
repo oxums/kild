@@ -16,15 +16,15 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	"github.com/lu2000luk/kild/gen/kild/dns/v1/dnsv1connect"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/dns/fake"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
+	"github.com/oxums/kild/gen/kild/dns/v1/dnsv1connect"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/dns/fake"
 )
 
 const generated = "web-ab12.apps.test"

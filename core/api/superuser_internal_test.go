@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/superuser"
+	"github.com/oxums/kild/core/superuser"
 )
 
 // TestSuperuserCaptureBeforeRedaction (D77): stored log lines are redacted, which

@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/lu2000luk/kild/core/coding/fxlink"
+	"github.com/oxums/kild/core/coding/fxlink"
 )
 
 func main() {

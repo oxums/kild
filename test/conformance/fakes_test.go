@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // TestFakesAsProcesses builds every fake as a real binary and runs it through
@@ -49,7 +49,7 @@ func TestFakesAsProcesses(t *testing.T) {
 			if runtime.GOOS == "windows" {
 				bin += ".exe"
 			}
-			out, err := exec.Command("go", "build", "-o", bin, "github.com/lu2000luk/kild/"+f.cmd).CombinedOutput()
+			out, err := exec.Command("go", "build", "-o", bin, "github.com/oxums/kild/"+f.cmd).CombinedOutput()
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}

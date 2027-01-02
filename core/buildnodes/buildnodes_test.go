@@ -15,10 +15,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/placement"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/placement"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 const mine = runtime.GOARCH // this server's processor

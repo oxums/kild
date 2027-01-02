@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
 )
 
 // TestNodeStartsWithServersRules: what the server blocks is blocked on a new

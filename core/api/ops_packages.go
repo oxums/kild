@@ -15,8 +15,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/component"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/component"
 )
 
 // PackageList is the drop-in folder and what was found in it.

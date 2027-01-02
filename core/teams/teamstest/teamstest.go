@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // Env is one test instance.

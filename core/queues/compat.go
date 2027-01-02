@@ -5,7 +5,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
 )
 
 // What the SQS front (core/compat/sqs) shares with the data API.

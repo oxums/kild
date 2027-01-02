@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // What the bridge decides about the way over a node's own connection (D427). The packets

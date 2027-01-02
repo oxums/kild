@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // A sandbox's timeout (D151) is two buckets: base, refilled to the sandbox's

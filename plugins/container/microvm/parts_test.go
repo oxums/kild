@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
 )
 
 func testLog(t *testing.T) *slog.Logger { return slog.New(slog.NewTextHandler(t.Output(), nil)) }

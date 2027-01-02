@@ -12,17 +12,17 @@ import (
 	"github.com/dustin/go-humanize"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/buildnodes"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/logmark"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/store"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/buildnodes"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/logmark"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/store"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
 )
 
 // Builds on other machines (core/buildnodes, docs/36 `buildnodes`, D412 to

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
 )
 
 // Dev boxes on other machines (D350): the sandbox and its volume are on the

@@ -26,10 +26,10 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	"github.com/lu2000luk/kild/plugins/container/vmnet"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/plugins/container/vmnet"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // An Incus made for these tests from what its source (6.0.6 and 7.0.2) does:

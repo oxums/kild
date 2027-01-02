@@ -18,7 +18,7 @@ package kild.agent.v1;
 import "kild/component/v1/component.proto";
 import "kild/container/v1/container.proto";
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/agent/v1;agentv1";
+option go_package = "github.com/oxums/kild/gen/kild/agent/v1;agentv1";
 
 service AgentService {
   // Version, host facts and what is ready (containerd, runtimes, cgroup v2).

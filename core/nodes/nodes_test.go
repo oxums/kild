@@ -19,17 +19,17 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
-	"github.com/lu2000luk/kild/gen/kild/node/v1/nodev1connect"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/gen/kild/node/v1/nodev1connect"
 )
 
 // Everything here runs over real TLS on loopback, with a clock the test moves.

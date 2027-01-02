@@ -5,7 +5,7 @@ import (
 	"net/netip"
 	"time"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // dataplane is everything net/bridge asks of the host. The Linux one drives

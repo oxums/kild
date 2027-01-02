@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/functions"
+	"github.com/oxums/kild/core/store"
 )
 
 type issueDep struct{ ID, State string }

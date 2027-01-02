@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // hostStore is the database of a data directory of this machine, without the server and without a session, as

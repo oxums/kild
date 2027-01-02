@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/domain"
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
+	"github.com/oxums/kild/core/domain"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
 )
 
 // Push delivery (D253). One dispatcher per queue and target: it waits until

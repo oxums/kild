@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
 )
 
 // P3 scenarios (D90): checkpoints, which sandboxes use for pause, resume and

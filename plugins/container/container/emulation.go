@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/emulation"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
+	"github.com/oxums/kild/core/emulation"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/volume/dir"
 )
 
 // Emulation (D12, D91): a workload of a foreign architecture runs under QEMU

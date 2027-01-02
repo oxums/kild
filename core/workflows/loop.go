@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // soon is when the loop tries again what the disk or a mistake has stopped.

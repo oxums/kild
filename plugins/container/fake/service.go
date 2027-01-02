@@ -17,8 +17,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {

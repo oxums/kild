@@ -18,9 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/projdb"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/projdb"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 // flight is a request on its way.

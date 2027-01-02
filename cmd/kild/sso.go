@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/sso"
+	"github.com/oxums/kild/core/sso"
 )
 
 // `kild sso unlock`: the break-glass path when SSO-only is on and the

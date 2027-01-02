@@ -9,14 +9,14 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/doctor"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/helpers"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/doctor"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/helpers"
+	"github.com/oxums/kild/core/store"
 )
 
 // The setup wizard proposes the components for this host (docs/12 "First

@@ -10,10 +10,10 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/events"
-	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/events"
+	livev1 "github.com/oxums/kild/gen/kild/live/v1"
 )
 
 // A session is one WebSocket connection or HTTP stream. Its goroutines:

@@ -26,7 +26,7 @@ syntax = "proto3";
 
 package kild.live.v1;
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/live/v1;livev1";
+option go_package = "github.com/oxums/kild/gen/kild/live/v1;livev1";
 
 // ---- client → server ----
 

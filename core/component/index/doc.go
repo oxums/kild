@@ -24,8 +24,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/update"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/update"
 )
 
 const (

@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // MaxGroups is the most groups a split may name: a release has two (stable

@@ -14,8 +14,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lu2000luk/kild/core/compat/internal/compattest"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/compat/internal/compattest"
+	"github.com/oxums/kild/core/domain"
 )
 
 const id = "res_kv"

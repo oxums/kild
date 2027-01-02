@@ -15,18 +15,18 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/dns"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/iac"
-	"github.com/lu2000luk/kild/core/mesh"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/dns"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/iac"
+	"github.com/oxums/kild/core/mesh"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/vars"
 )
 
 // Public ports through another server (D436): `via` at a TCP or UDP port says

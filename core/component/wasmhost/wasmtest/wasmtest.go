@@ -17,9 +17,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"github.com/lu2000luk/kild/core/component/wasmhost"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
+	"github.com/oxums/kild/core/component/wasmhost"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	egressv1 "github.com/oxums/kild/gen/kild/egress/v1"
 )
 
 const env = "KILD_TEST_F_WASM"

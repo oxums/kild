@@ -11,10 +11,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/egress/allow"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/plugins/network/bridge/hostpath"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	"github.com/oxums/kild/core/egress/allow"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/plugins/network/bridge/hostpath"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 // Egress (D89) in memory: policies are checked and kept on the attachment,

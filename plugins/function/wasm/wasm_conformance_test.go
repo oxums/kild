@@ -10,10 +10,10 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/component"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/plugins/function/wasm"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/plugins/function/wasm"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // realBinary is KILD_F_WASM, or what cargo built in tools/f-wasm.

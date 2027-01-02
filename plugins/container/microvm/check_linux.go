@@ -21,8 +21,8 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 func thisHost() host {

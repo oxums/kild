@@ -15,7 +15,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	livev1 "github.com/oxums/kild/gen/kild/live/v1"
 )
 
 type sseEvent struct{ id, name, data string }

@@ -36,10 +36,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/gen/kild/source/v1/sourcev1connect"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/schema"
 )
 
 const ID = "g/github"

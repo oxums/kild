@@ -20,10 +20,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // A new password over the API (D435). What needs a clock or two at the same moment is in core/auth/reset_test.go.

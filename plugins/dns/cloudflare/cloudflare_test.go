@@ -12,11 +12,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	"github.com/lu2000luk/kild/gen/kild/dns/v1/dnsv1connect"
-	"github.com/lu2000luk/kild/plugins/dns/cloudflare"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
+	"github.com/oxums/kild/gen/kild/dns/v1/dnsv1connect"
+	"github.com/oxums/kild/plugins/dns/cloudflare"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // emulator stands in for Cloudflare's API with the shapes its documentation

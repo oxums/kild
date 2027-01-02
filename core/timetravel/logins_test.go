@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // setVar is a person who changes a variable and deploys what has it.

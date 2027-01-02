@@ -11,8 +11,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/tcphttp"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/tcphttp"
 )
 
 type tcpAddress struct {

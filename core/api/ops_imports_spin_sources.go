@@ -18,12 +18,12 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/core/imports/spin"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/functions"
+	"github.com/oxums/kild/core/imports/spin"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 // spinSource is a component's code for Kild.

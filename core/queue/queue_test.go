@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/queue"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/queue"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 func TestTableSendReceiveAckNackAndWake(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Format renders n for a channel type: slack (incoming-webhook JSON with a

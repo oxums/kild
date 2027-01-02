@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
-	"github.com/lu2000luk/kild/gen/kild/queue/v1/queuev1connect"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
+	"github.com/oxums/kild/gen/kild/queue/v1/queuev1connect"
 )
 
 // The queue suite (D207, D251): a store delivers at least once with leases,

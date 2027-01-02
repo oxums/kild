@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/domain"
 )
 
 func principal(role domain.InstanceRole) *auth.Principal {

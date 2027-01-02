@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/plugins/internal/forge"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/plugins/internal/forge"
 )
 
 // ProposeChange commits files on a new branch and opens a pull request,

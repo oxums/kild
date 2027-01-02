@@ -6,7 +6,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/lu2000luk/kild/plugins/ingress/internal/tmpl"
+	"github.com/oxums/kild/plugins/ingress/internal/tmpl"
 )
 
 // TestRenderSplit (D196): a route with a release split renders one upstream

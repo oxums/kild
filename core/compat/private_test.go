@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/compat"
-	"github.com/lu2000luk/kild/core/compat/internal/compattest"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/compat"
+	"github.com/oxums/kild/core/compat/internal/compattest"
+	"github.com/oxums/kild/core/domain"
 )
 
 func addr(s string) netip.Addr { return netip.MustParseAddr(s) }

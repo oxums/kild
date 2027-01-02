@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // EmailConfigured reports whether mail can go out at all, so callers can

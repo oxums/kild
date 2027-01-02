@@ -29,10 +29,10 @@ import (
 	"slices"
 	"strings"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/plugins/ai/internal/chat"
-	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/plugins/ai/internal/chat"
+	"github.com/oxums/kild/plugins/ai/internal/kit"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "ai/openrouter"

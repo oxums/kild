@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 func tgz(t *testing.T, files map[string]string) []byte {

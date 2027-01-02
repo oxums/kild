@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // composer writes a group into an environment's document. It has no store, no

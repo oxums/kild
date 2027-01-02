@@ -15,8 +15,8 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/gpu"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // bindMount is a host path c/container resolved itself (a volume, a file

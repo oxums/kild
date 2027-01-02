@@ -19,8 +19,8 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 
-	"github.com/lu2000luk/kild/plugins/container/vmnet"
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/container/vmnet"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 // sockets are the places where Incus listens, tried in this order.

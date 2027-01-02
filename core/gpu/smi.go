@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // fields are what nvidia-smi is asked about each card, in this order

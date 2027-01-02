@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/router"
+	"github.com/oxums/kild/core/router"
 )
 
 const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"

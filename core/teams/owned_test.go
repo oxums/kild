@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/teams"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/teams"
 )
 
 // Deleting a user deletes their owned records of the kinds marked Delete in

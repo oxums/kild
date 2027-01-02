@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
 )
 
 // A port whose name leads to Cloudflare says that nobody can connect, though the

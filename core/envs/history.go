@@ -3,7 +3,7 @@ package envs
 import (
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Environment history (docs/17 "Environment history and time travel", P2b

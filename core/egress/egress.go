@@ -31,15 +31,15 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/egress/allow"
-	"github.com/lu2000luk/kild/core/store"
-	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
-	"github.com/lu2000luk/kild/gen/kild/egress/v1/egressv1connect"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/egress/allow"
+	"github.com/oxums/kild/core/store"
+	egressv1 "github.com/oxums/kild/gen/kild/egress/v1"
+	"github.com/oxums/kild/gen/kild/egress/v1/egressv1connect"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
 )
 
 // KindEgress is the egress contract's kind prefix.

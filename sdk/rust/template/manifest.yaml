@@ -1,4 +1,4 @@
-# What Kild reads before it starts the component: https://github.com/lu2000luk/kild/blob/master/docs/04-component-system.md
+# What Kild reads before it starts the component: https://github.com/oxums/kild/blob/master/docs/04-component-system.md
 format: 1
 id: e/hello-egress
 kind: egress

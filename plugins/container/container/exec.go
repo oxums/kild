@@ -13,9 +13,9 @@ import (
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/pkg/cio"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/sdk/go/cutoff"
+	"github.com/oxums/kild/core/gpu"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/sdk/go/cutoff"
 )
 
 // streamWriter sends what a process writes as Exec output messages.

@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	nfake "github.com/lu2000luk/kild/plugins/ingress/fake"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/component"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	nfake "github.com/oxums/kild/plugins/ingress/fake"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // TestPublishingUsesTheStoredSecret: the check and every edit of a saved n/cf

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/flags"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/flags"
 )
 
 // Flag turns the whole index off: no list, no downloads, no automatic updates.

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 func searchParams(t *testing.T, c Config, model string, ws *aiv1.WebSearch, text string) map[string]json.RawMessage {

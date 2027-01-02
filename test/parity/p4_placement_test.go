@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	"github.com/oxums/kild/core/nodes/nodetest"
 )
 
 // P4 placement (docs/33, D356) through the public API: replicas on two joined

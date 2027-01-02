@@ -7,9 +7,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/build"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/oxums/kild/core/build"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
 )
 
 // limited runs a build that is in no microVM under its limits (builder.limits.*,

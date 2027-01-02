@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/api"
+	"github.com/oxums/kild/core/api"
 )
 
 // TestTerraformKinds: the provider has an attribute for every setting, made

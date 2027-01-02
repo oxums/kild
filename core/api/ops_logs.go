@@ -21,12 +21,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/vars"
-	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/vars"
+	livev1 "github.com/oxums/kild/gen/kild/live/v1"
 )
 
 // Filtered log streams and log sharing to paste services. Uploads go through

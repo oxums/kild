@@ -12,13 +12,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	"github.com/lu2000luk/kild/plugins/container/fake"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/plugins/container/fake"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const fastFake = `"pullSeconds":0.02,"startSeconds":0.02,"stopSeconds":0.02,"healthSeconds":0.02,"tickMillis":20`

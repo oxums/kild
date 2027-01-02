@@ -3,9 +3,9 @@
 package main
 
 import (
-	"github.com/lu2000luk/kild/core/agent"
-	"github.com/lu2000luk/kild/plugins/container/microvm"
-	"github.com/lu2000luk/kild/plugins/volume/image"
+	"github.com/oxums/kild/core/agent"
+	"github.com/oxums/kild/plugins/container/microvm"
+	"github.com/oxums/kild/plugins/volume/image"
 )
 
 // The agent runs microVMs and their disks (D357): both need root.

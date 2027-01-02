@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/vars"
 )
 
 // SyncPlan is what syncing one environment into another would change: the

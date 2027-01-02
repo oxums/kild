@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
+	chatv1 "github.com/oxums/kild/gen/kild/chat/v1"
 )
 
 // Cut is appended where text was cut.

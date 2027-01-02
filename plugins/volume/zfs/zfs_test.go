@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/volume/cow"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/volume/cow"
 )
 
 // runner records commands and answers from a table keyed by the command line.

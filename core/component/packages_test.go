@@ -13,9 +13,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/plugins/container/fake"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/plugins/container/fake"
 )
 
 // buildHello builds the drop-in test component (testdata/e-hello).
@@ -28,7 +28,7 @@ func buildHello(t *testing.T) []byte {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-o", bin, "github.com/lu2000luk/kild/core/component/testdata/e-hello").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", bin, "github.com/oxums/kild/core/component/testdata/e-hello").CombinedOutput(); err != nil {
 		t.Fatalf("build e-hello: %v\n%s", err, out)
 	}
 	b, err := os.ReadFile(bin)

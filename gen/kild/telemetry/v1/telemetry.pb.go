@@ -13,7 +13,7 @@
 package telemetryv1
 
 import (
-	v1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	v1 "github.com/oxums/kild/gen/kild/component/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -2275,7 +2275,7 @@ const file_kild_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\fSearchTraces\x12&.kild.telemetry.v1.SearchTracesRequest\x1a'.kild.telemetry.v1.SearchTracesResponse\x12J\n" +
 	"\x05Usage\x12\x1f.kild.telemetry.v1.UsageRequest\x1a .kild.telemetry.v1.UsageResponse\x12V\n" +
 	"\tCountLogs\x12#.kild.telemetry.v1.CountLogsRequest\x1a$.kild.telemetry.v1.CountLogsResponse\x12S\n" +
-	"\bLogStats\x12\".kild.telemetry.v1.LogStatsRequest\x1a#.kild.telemetry.v1.LogStatsResponseB=Z;github.com/lu2000luk/kild/gen/kild/telemetry/v1;telemetryv1b\x06proto3"
+	"\bLogStats\x12\".kild.telemetry.v1.LogStatsRequest\x1a#.kild.telemetry.v1.LogStatsResponseB=Z;github.com/oxums/kild/gen/kild/telemetry/v1;telemetryv1b\x06proto3"
 
 var (
 	file_kild_telemetry_v1_telemetry_proto_rawDescOnce sync.Once

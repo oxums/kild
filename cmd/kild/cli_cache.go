@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/hostmem"
+	"github.com/oxums/kild/core/hostmem"
 )
 
 type cacheSvcView struct {

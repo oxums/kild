@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/store"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/plugins/gitauth"
+	"github.com/oxums/kild/core/store"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/plugins/gitauth"
 )
 
 var scpURL = regexp.MustCompile(`^[^/@\s]+@([^:/\s]+):(.+)$`)

@@ -6,9 +6,9 @@ package main
 // shared bootstrap, f/source and f/oci plan containers. f/fake is in
 // conformance_builtin.go with the other fakes.
 import (
-	_ "github.com/lu2000luk/kild/plugins/function/deno"
-	_ "github.com/lu2000luk/kild/plugins/function/oci"
-	_ "github.com/lu2000luk/kild/plugins/function/source"
-	_ "github.com/lu2000luk/kild/plugins/function/wasm"
-	_ "github.com/lu2000luk/kild/plugins/function/workerd"
+	_ "github.com/oxums/kild/plugins/function/deno"
+	_ "github.com/oxums/kild/plugins/function/oci"
+	_ "github.com/oxums/kild/plugins/function/source"
+	_ "github.com/oxums/kild/plugins/function/wasm"
+	_ "github.com/oxums/kild/plugins/function/workerd"
 )

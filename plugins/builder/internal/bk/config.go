@@ -14,8 +14,8 @@ package bk
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/lu2000luk/kild/core/slowhost"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	"github.com/oxums/kild/core/slowhost"
+	"github.com/oxums/kild/sdk/go/schema"
 	"os"
 	"path/filepath"
 	"strings"

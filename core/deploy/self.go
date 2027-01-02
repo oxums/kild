@@ -8,9 +8,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Kild through a tunnel (D138): Kild's own dashboard and API served at a

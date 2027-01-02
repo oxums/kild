@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 func decide(t *testing.T, d *responder, router, host, uri string, h map[string]string) *httptest.ResponseRecorder {

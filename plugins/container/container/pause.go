@@ -14,10 +14,10 @@ import (
 	"connectrpc.com/connect"
 	containerd "github.com/containerd/containerd/v2/client"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/gpu"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Pause and Unpause (D466): containerd freezes the workload's cgroup. The

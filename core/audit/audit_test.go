@@ -12,10 +12,10 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 func open(t *testing.T) (*sqlite.Store, *config.Resolver, string) {

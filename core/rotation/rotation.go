@@ -48,12 +48,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dbx"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dbx"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/vars"
 )
 
 // RecordKind is the store record kind of runs (scope "environment").

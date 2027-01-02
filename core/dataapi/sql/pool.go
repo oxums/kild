@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/lu2000luk/kild/core/dataapi"
+	"github.com/oxums/kild/core/dataapi"
 )
 
 // target is one function's login in one database, and how it is used.

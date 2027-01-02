@@ -22,7 +22,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 const apiAddress, apiKey = "127.0.0.1:40123", "OPEN-SESAME"

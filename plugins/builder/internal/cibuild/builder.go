@@ -17,13 +17,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/plugins/builder/internal/artifact"
-	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
-	"github.com/lu2000luk/kild/plugins/builder/internal/runs"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/plugins/builder/internal/artifact"
+	"github.com/oxums/kild/plugins/builder/internal/bk"
+	"github.com/oxums/kild/plugins/builder/internal/runs"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // State is where a followed run stands.

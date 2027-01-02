@@ -27,9 +27,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
-	"github.com/lu2000luk/kild/sdk/go/fnstream"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/oxums/kild/sdk/go/fnstream"
 )
 
 // The fake runner is this test binary under the name f-wasm: the process gets

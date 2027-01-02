@@ -17,7 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 type apiSettingDef struct {

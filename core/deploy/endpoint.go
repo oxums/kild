@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Endpoint is how the server itself reaches a running deployment on the

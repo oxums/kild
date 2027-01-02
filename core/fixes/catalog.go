@@ -1,6 +1,6 @@
 package fixes
 
-import "github.com/lu2000luk/kild/core/initsys"
+import "github.com/oxums/kild/core/initsys"
 
 // The built-in catalog. Order matters: the first match wins, so specific
 // patterns come before generic ones (inotify before disk full, a missing OCI

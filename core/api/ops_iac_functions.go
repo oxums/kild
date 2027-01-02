@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/core/iac"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/functions"
+	"github.com/oxums/kild/core/iac"
+	"github.com/oxums/kild/core/store"
 )
 
 // iacFunction is one function as its runner prepared it; r is nil when this server has no runner.

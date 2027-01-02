@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/nodes/nodetest"
 )
 
 // A node keeps the way somebody picked for it, says when TCP does not get through,

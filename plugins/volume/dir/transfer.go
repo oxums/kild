@@ -17,8 +17,8 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/sync/semaphore"
 
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	"github.com/lu2000luk/kild/plugins/volume/tree"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/plugins/volume/tree"
 )
 
 // A volume on its way to another machine (D356): Export at the source, Import

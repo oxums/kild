@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component/nativeshim"
-	"github.com/lu2000luk/kild/core/component/wasmhost"
-	"github.com/lu2000luk/kild/core/config"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/component/nativeshim"
+	"github.com/oxums/kild/core/component/wasmhost"
+	"github.com/oxums/kild/core/config"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // Components written as WebAssembly (D367, docs/04 "WebAssembly"): run.mode

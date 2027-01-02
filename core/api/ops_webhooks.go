@@ -8,10 +8,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/webhooks"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/webhooks"
 )
 
 // registerWebhooks: signed outgoing webhooks and their delivery log (core/webhooks).

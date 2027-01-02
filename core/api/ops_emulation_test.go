@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/emulation"
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/emulation"
+	"github.com/oxums/kild/core/nodes/nodetest"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // emulatedMachine is what an agent keeps about emulation.

@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 // Incoming addresses: POST /v1/automations/{id}/incoming/{trigger}, signed as

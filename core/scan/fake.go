@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // SetScanner picks the scanner: Syft and Grype, or the fake the dev

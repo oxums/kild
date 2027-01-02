@@ -19,7 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/lu2000luk/kild/core/dataapi"
+	"github.com/oxums/kild/core/dataapi"
 )
 
 // real is a database of its own on a real server, seen by its administrator.

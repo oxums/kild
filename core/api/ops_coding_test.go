@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/ai/gateway"
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/ai/gateway"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // Code in a coding sandbox can read the token that fx asks its model with

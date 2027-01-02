@@ -7,11 +7,11 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/inspector"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/inspector"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // TestManagedRuleLifecycle (D210 edge case 15): a service with capture rules

@@ -15,7 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/imports"
+	"github.com/oxums/kild/core/imports"
 )
 
 type apiSpinImport struct {

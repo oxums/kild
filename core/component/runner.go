@@ -19,9 +19,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component/wasmhost"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/component/wasmhost"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Definition says how to run a component.

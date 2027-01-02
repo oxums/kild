@@ -3,7 +3,7 @@ package update
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // trusted is how a setting the root updater acts on is read. The service user

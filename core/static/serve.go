@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/static/rules"
+	"github.com/oxums/kild/core/static/rules"
 )
 
 // SiteHeader names the site a request is for, as "<environment id>/<resource

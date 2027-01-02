@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // oneDoc holds what the file form cannot say: who waits for whom, how a secret

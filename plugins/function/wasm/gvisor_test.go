@@ -13,9 +13,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // host makes this server look like another one, with find as its runsc.

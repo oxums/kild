@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // noBases makes every base backup from now on fail, so that restores have to

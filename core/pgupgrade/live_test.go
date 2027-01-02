@@ -19,14 +19,14 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
-	"github.com/lu2000luk/kild/plugins/container/docker"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/gen/kild/volume/v1/volumev1connect"
+	"github.com/oxums/kild/plugins/container/docker"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // The proof on real images (D364), in CI: `just test-pgupgrade`. The real

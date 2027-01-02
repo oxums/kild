@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
+	"github.com/oxums/kild/core/backup"
 )
 
 // piece is one archived run of log. Its object's name holds all there is to

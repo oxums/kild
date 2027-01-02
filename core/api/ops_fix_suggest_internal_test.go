@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/assistant"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/assistant"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Staging a suggestion never puts it live: only what needs no restart is

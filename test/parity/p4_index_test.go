@@ -14,8 +14,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/component/index"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/component/index"
 )
 
 // The component index (docs/33 "index", D362), public API only: a third party's signed component
@@ -24,7 +24,7 @@ import (
 func TestComponentIndex(t *testing.T) {
 	c := item(t, "components.index")
 	pub, key := testSigner(t), testSigner(t)
-	bin := goBuild(t, "github.com/lu2000luk/kild/core/component/testdata/e-hello")
+	bin := goBuild(t, "github.com/oxums/kild/core/component/testdata/e-hello")
 	dir := t.TempDir()
 	version := func(id string, signer *component.MinisignSigner) index.Entry {
 		m := component.PackageManifest{ID: id, Kind: "egress", Version: "1.0.0", Publisher: "Parity", Contracts: map[string]string{"component": "1", "egress": ">=1.0 <2"},

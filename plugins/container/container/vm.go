@@ -26,10 +26,10 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"google.golang.org/protobuf/proto"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
-	imagevol "github.com/lu2000luk/kild/plugins/volume/image"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	"github.com/oxums/kild/plugins/volume/dir"
+	imagevol "github.com/oxums/kild/plugins/volume/image"
 )
 
 // VM is a flavor whose workloads have a kernel of their own (c/microvm, D357).

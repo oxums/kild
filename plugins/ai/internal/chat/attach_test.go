@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 var withFiles = []*aiv1.Message{{Role: "user", Content: []*aiv1.Block{

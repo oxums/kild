@@ -10,8 +10,8 @@ import (
 
 	gomysql "github.com/go-sql-driver/mysql"
 
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	"github.com/lu2000luk/kild/core/store/sqlite/sqlrw"
+	"github.com/oxums/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/store/sqlite/sqlrw"
 )
 
 // reserved are lowercase identifiers the store uses as columns that MariaDB

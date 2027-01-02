@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // partMeta sits next to .part and says what the bytes in it are, so a resume

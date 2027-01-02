@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	rules "github.com/oxums/kild/core/router"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Router rules (core/router, D27/D62) compiled to Caddy JSON. Every condition

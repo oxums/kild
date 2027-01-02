@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/plugins/builder/internal/bk"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const samplePlan = `{"providers":[],"buildImage":"ghcr.io/railwayapp/nixpacks:ubuntu","variables":{"NODE_ENV":"production"},

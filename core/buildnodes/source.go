@@ -12,7 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // source is what a build is made from, packed once for every machine that tries it.

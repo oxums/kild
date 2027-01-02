@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/telemetry/query"
+	"github.com/oxums/kild/core/telemetry/query"
 )
 
 // A log-based metric takes the part of a query one line decides: a rollup,

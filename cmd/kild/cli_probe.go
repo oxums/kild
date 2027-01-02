@@ -25,8 +25,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/monitors/checks"
-	"github.com/lu2000luk/kild/core/monitors/probe"
+	"github.com/oxums/kild/core/monitors/checks"
+	"github.com/oxums/kild/core/monitors/probe"
 )
 
 // Probe exit codes.

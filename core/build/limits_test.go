@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 const gib = 1 << 30

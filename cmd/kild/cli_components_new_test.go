@@ -11,9 +11,9 @@ import (
 
 func TestComponentsNew(t *testing.T) {
 	for lang, want := range map[string]map[string]string{ // file → what it must contain
-		"rust": {"Cargo.toml": `kild-component = { git = "https://github.com/lu2000luk/kild", tag = "v1.2.3", features = ["egress"] }`,
+		"rust": {"Cargo.toml": `kild-component = { git = "https://github.com/oxums/kild", tag = "v1.2.3", features = ["egress"] }`,
 			"src/main.rs": `"e/my-proxy"`, "manifest.yaml": "bin/my-proxy-linux-arm64", "pack.sh": "Cargo.toml", ".gitattributes": "eol=lf", ".gitignore": "target"},
-		"python": {"pyproject.toml": `"kild-component @ git+https://github.com/lu2000luk/kild@v1.2.3#subdirectory=sdk/python"`,
+		"python": {"pyproject.toml": `"kild-component @ git+https://github.com/oxums/kild@v1.2.3#subdirectory=sdk/python"`,
 			"main.py": `"e/my-proxy"`, "manifest.yaml": "id: e/my-proxy", "pack.sh": "my-proxy", ".gitattributes": "eol=lf", ".gitignore": "dist"},
 	} {
 		t.Run(lang, func(t *testing.T) {

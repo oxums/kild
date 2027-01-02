@@ -24,12 +24,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/envs"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/store"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/envs"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/store"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
 )
 
 var SetAccessRecheck = config.NewDuration("gates.github.access_recheck", 15*time.Minute, config.GroupOf("Deploy gates"), config.UnitOf("ms"),

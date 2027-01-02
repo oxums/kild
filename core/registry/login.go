@@ -20,8 +20,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/image"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/image"
 )
 
 // Login is what a registry is asked with; the zero value asks as nobody.

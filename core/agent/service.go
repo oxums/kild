@@ -17,13 +17,13 @@ import (
 	"connectrpc.com/connect"
 	"github.com/containerd/containerd/v2/pkg/namespaces"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/image"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/image"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Version is set by the CLI from the build.

@@ -3,8 +3,8 @@ package automations
 import (
 	"testing"
 
-	"github.com/lu2000luk/kild/core/issues"
-	"github.com/lu2000luk/kild/core/webhooks"
+	"github.com/oxums/kild/core/issues"
+	"github.com/oxums/kild/core/webhooks"
 )
 
 // TestErrorsOfStrangersStartNothing: whoever has the key of a page can send errors, and each start costs money.

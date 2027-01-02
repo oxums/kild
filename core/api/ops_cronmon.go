@@ -16,11 +16,11 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/cronmon"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/monitors"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/cronmon"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/monitors"
 )
 
 // runopsState is the runops agent's server state (cron monitoring, memory).

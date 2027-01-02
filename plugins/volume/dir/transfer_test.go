@@ -18,10 +18,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/gen/kild/volume/v1/volumev1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // machine is one node with v/dir.

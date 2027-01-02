@@ -1467,7 +1467,7 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\tAIService\x12Z\n" +
 	"\x0fGetCapabilities\x12\".kild.ai.v1.GetCapabilitiesRequest\x1a#.kild.ai.v1.GetCapabilitiesResponse\x12A\n" +
 	"\x06Stream\x12\x19.kild.ai.v1.StreamRequest\x1a\x1a.kild.ai.v1.StreamResponse0\x01\x12N\n" +
-	"\vCountTokens\x12\x1e.kild.ai.v1.CountTokensRequest\x1a\x1f.kild.ai.v1.CountTokensResponseB/Z-github.com/lu2000luk/kild/gen/kild/ai/v1;aiv1b\x06proto3"
+	"\vCountTokens\x12\x1e.kild.ai.v1.CountTokensRequest\x1a\x1f.kild.ai.v1.CountTokensResponseB/Z-github.com/oxums/kild/gen/kild/ai/v1;aiv1b\x06proto3"
 
 var (
 	file_kild_ai_v1_ai_proto_rawDescOnce sync.Once

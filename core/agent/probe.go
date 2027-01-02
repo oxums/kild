@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/portprobe"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/portprobe"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // Two halves of finding out whether people outside get to a port of a machine

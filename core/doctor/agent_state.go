@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // swapCmd adds a 2 GB swap file that is there after a restart too (host.memory), as scripts/install.sh does.

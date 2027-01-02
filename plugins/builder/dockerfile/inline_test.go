@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/plugins/builder/internal/bk"
 )
 
 // The Dockerfile is read on the host, so a link to a file of the host is refused.

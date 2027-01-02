@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // baseSetup follows one base image, golang:1.26, built at d1.

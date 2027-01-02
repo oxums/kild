@@ -15,11 +15,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/store"
 )
 
 // Build Lists (D493): which machines build, how the next one is picked, and which

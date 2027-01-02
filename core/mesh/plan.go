@@ -9,8 +9,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/nodes"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/core/nodes"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // The planner: from what is known, the whole wanted state of one machine. It has

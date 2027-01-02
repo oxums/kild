@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // MatchSpan reports whether a span matches: key=value on its labels (name=,

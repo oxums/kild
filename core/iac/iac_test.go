@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // fakeSecrets seals reversibly, bound to owner and name like the real sealer.

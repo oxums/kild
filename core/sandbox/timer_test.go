@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/sandbox"
 )
 
 // TestTimer: a sandbox's base and extra time through add, keep_alive, a

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/store"
 )
 
 // A database is copied from another environment by a backup when its volume

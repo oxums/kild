@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/gpu"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/gpu"
+	"github.com/oxums/kild/core/store"
 )
 
 // A GPU for a dev box (D381), when its devcontainer.json asks for one

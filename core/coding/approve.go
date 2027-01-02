@@ -11,12 +11,12 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/net/publicsuffix"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/egress/allow"
-	"github.com/lu2000luk/kild/core/store"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/egress/allow"
+	"github.com/oxums/kild/core/store"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // A model answers before a person is asked (D387), when coding.access.mode is

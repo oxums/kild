@@ -1,6 +1,6 @@
 // Types of what Kild gives every f/deno and f/workerd function, for your
 // editor: the global `kild` (no import needed) and the handler shapes.
-// Kild writes this file; it is never bundled. Docs: https://github.com/lu2000luk/kild/blob/master/site/src/content/docs/guides/function-tracing.mdx
+// Kild writes this file; it is never bundled. Docs: https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/function-tracing.mdx
 
 /** Attribute values: strings, numbers, booleans or lists of them (anything else is sent as JSON). */
 type KildAttributes = Record<string, unknown>;

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // The Postgres template sets PGHOST on the database itself; every command

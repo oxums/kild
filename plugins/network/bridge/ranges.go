@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/plugins/network/internal/mesh"
 )
 
 // Ranges the core assigns (D353). While Kild has one machine the component picks

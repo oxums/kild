@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
+	"github.com/oxums/kild/core/tailscale/tailscaletest"
 )
 
 // The test binary doubles as the tailscale CLI: no test reaches a real tailscaled.

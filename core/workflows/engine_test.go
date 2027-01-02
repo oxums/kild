@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // everything uses every kind of step, with a retry, branches side by side and three other workflows.

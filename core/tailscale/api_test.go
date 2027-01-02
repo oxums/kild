@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/tailscale"
-	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
+	"github.com/oxums/kild/core/tailscale"
+	"github.com/oxums/kild/core/tailscale/tailscaletest"
 )
 
 // A key is for one machine, for the tag, and for no longer than asked. One that is

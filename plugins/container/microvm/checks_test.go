@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/helpers"
-	"github.com/lu2000luk/kild/plugins/container/container"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/helpers"
+	"github.com/oxums/kild/plugins/container/container"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // goodHost is a machine that can run VMs, with files and paths of its own.

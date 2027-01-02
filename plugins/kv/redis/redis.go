@@ -32,11 +32,11 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	kvv1 "github.com/lu2000luk/kild/gen/kild/kv/v1"
-	"github.com/lu2000luk/kild/gen/kild/kv/v1/kvv1connect"
-	"github.com/lu2000luk/kild/plugins/kv/builtin"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	kvv1 "github.com/oxums/kild/gen/kild/kv/v1"
+	"github.com/oxums/kild/gen/kild/kv/v1/kvv1connect"
+	"github.com/oxums/kild/plugins/kv/builtin"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "kv/redis"

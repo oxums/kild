@@ -18,7 +18,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // Options tune a Manager. Zero values pick the defaults noted.

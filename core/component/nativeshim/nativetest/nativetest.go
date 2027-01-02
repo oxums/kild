@@ -123,7 +123,7 @@ func Build(t testing.TB, info []byte) (lib, shim string) {
 	if runtime.GOOS == "windows" {
 		shim += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-o", shim, "github.com/lu2000luk/kild/cmd/kild-shim").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", shim, "github.com/oxums/kild/cmd/kild-shim").CombinedOutput(); err != nil {
 		t.Fatalf("build kild-shim: %v\n%s", err, out)
 	}
 	return lib, shim

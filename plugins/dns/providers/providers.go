@@ -7,15 +7,15 @@ package providers
 import (
 	"encoding/json"
 
-	"github.com/lu2000luk/kild/plugins/dns/internal/kit"
+	"github.com/oxums/kild/plugins/dns/internal/kit"
 
 	// Every provider registers itself with kit.
-	_ "github.com/lu2000luk/kild/plugins/dns/cloudflare"
-	_ "github.com/lu2000luk/kild/plugins/dns/digitalocean"
-	_ "github.com/lu2000luk/kild/plugins/dns/fake"
-	_ "github.com/lu2000luk/kild/plugins/dns/hetzner"
-	_ "github.com/lu2000luk/kild/plugins/dns/route53"
-	_ "github.com/lu2000luk/kild/plugins/dns/rfc2136"
+	_ "github.com/oxums/kild/plugins/dns/cloudflare"
+	_ "github.com/oxums/kild/plugins/dns/digitalocean"
+	_ "github.com/oxums/kild/plugins/dns/fake"
+	_ "github.com/oxums/kild/plugins/dns/hetzner"
+	_ "github.com/oxums/kild/plugins/dns/rfc2136"
+	_ "github.com/oxums/kild/plugins/dns/route53"
 )
 
 // Provider is a DNS provider's client: records are relative to the zone,

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/helpers"
 )
 
 // entry is how the kernel shows a handler that was registered with line.

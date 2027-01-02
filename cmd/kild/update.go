@@ -14,9 +14,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/initsys"
-	upd "github.com/lu2000luk/kild/core/update"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/initsys"
+	upd "github.com/oxums/kild/core/update"
 )
 
 // `kild update`: self-update with rollback (core/update). Researched designs,

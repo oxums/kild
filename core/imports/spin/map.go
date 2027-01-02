@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/core/router"
+	"github.com/oxums/kild/core/functions"
+	"github.com/oxums/kild/core/router"
 )
 
 // NoHost is the one entry of permissions.net of a component that may call

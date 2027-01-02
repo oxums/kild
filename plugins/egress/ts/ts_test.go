@@ -16,13 +16,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/tailscale"
-	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
-	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
-	"github.com/lu2000luk/kild/gen/kild/egress/v1/egressv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/tailscale"
+	"github.com/oxums/kild/core/tailscale/tailscaletest"
+	egressv1 "github.com/oxums/kild/gen/kild/egress/v1"
+	"github.com/oxums/kild/gen/kild/egress/v1/egressv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // The test binary doubles as the tailscale CLI (tailscaletest).

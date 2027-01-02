@@ -47,11 +47,11 @@ import (
 	"k8s.io/client-go/tools/remotecommand"
 	"k8s.io/utils/ptr"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	forms "github.com/lu2000luk/kild/sdk/go/schema"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	sdk "github.com/oxums/kild/sdk/go"
+	forms "github.com/oxums/kild/sdk/go/schema"
 )
 
 func TestSchemasLint(t *testing.T) {

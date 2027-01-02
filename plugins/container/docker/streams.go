@@ -16,8 +16,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/sdk/go/cutoff"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/sdk/go/cutoff"
 )
 
 const logBatch = 500

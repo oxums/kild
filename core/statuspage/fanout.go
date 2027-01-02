@@ -19,7 +19,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/store"
 )
 
 // Message is one update as subscribers get it.

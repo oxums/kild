@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/templates"
+	"github.com/oxums/kild/core/templates"
 )
 
 func readFixture(t *testing.T, name string) []byte {

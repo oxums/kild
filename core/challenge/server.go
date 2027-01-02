@@ -17,10 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/router/edge"
-	"github.com/lu2000luk/kild/core/router/gate"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/router/edge"
+	"github.com/oxums/kild/core/router/gate"
 )
 
 // maxClearanceAge is the clearance cookie's Max-Age: the longest clearance a

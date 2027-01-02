@@ -9,16 +9,16 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/terminal"
-	"github.com/lu2000luk/kild/core/termshare"
-	"github.com/lu2000luk/kild/core/tokens"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/terminal"
+	"github.com/oxums/kild/core/termshare"
+	"github.com/oxums/kild/core/tokens"
 )
 
 // Shared terminals (D402, docs/37-share-terminal.md): a guest gets a shell in

@@ -12,10 +12,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/agent"
-	"github.com/lu2000luk/kild/core/api"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/agent"
+	"github.com/oxums/kild/core/api"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // f/req-test declares one requirement this machine has (go, which runs the tests) and one it lacks, with a root

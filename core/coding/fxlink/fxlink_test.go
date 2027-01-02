@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/coding/fxlink"
-	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/oxums/kild/core/coding/fxlink"
+	"github.com/oxums/kild/core/nodes/link"
 )
 
 // TestMain: this program is also the fx that the helper runs.

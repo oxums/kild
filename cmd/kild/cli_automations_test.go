@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/iac"
+	"github.com/oxums/kild/core/iac"
 )
 
 // Transcripts and events carry text from strangers: none of it steers the terminal.

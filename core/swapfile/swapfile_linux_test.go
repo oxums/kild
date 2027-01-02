@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/swapfile"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/core/swapfile"
+	"github.com/oxums/kild/core/telemetry/cgroup"
 )
 
 const (

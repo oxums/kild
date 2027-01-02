@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/pitr"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/pitr"
+	"github.com/oxums/kild/core/store"
 )
 
 func environment(r *rig) config.Ref { return config.Ref{Scope: config.ScopeEnvironment, ID: r.env.ID} }

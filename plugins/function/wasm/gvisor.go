@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 // The gVisor wrap: the runner process inside gVisor's own kernel (runsc), so

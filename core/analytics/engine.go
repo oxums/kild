@@ -44,12 +44,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/flags"
-	"github.com/lu2000luk/kild/core/geoip"
-	"github.com/lu2000luk/kild/core/projdb"
-	"github.com/lu2000luk/kild/core/telemetry"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/flags"
+	"github.com/oxums/kild/core/geoip"
+	"github.com/oxums/kild/core/projdb"
+	"github.com/oxums/kild/core/telemetry"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 var inst = config.In(config.ScopeInstance)

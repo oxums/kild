@@ -258,7 +258,7 @@ export function snippet(lang: SnippetLang, kvName: string): string {
   const name = JSON.stringify(kvName);
   switch (lang) {
     case "go":
-      return `import "github.com/lu2000luk/kild/sdk/kv"
+      return `import "github.com/oxums/kild/sdk/kv"
 
 // Reads ${n.url} and ${n.token}.
 store, err := kv.FromEnv(${name})

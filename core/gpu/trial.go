@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Trial is the end of the checklist: for each maker a container with a GPU,

@@ -13,10 +13,10 @@ import (
 	"github.com/caddyserver/caddy/v2"
 	"github.com/libdns/libdns"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/dns/providers"
+	rules "github.com/oxums/kild/core/router"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/dns/providers"
 )
 
 // ACME DNS-01 through a connected dns/* provider (core/dns, D201). The core

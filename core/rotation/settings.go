@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/flags"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/flags"
 )
 
 var envScopes = config.In(config.ScopeInstance, config.ScopeProject, config.ScopeEnvironment)

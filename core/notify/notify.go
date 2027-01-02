@@ -14,10 +14,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/store"
 )
 
 // Options wire a Service.

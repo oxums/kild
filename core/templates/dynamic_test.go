@@ -16,7 +16,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/lu2000luk/kild/core/templates"
+	"github.com/oxums/kild/core/templates"
 )
 
 func TestConditions(t *testing.T) {

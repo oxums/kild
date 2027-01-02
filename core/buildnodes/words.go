@@ -11,13 +11,13 @@ import (
 	"connectrpc.com/connect"
 	"github.com/dustin/go-humanize"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/registry"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/registry"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // The words for what a machine says by a code, and what to do about it. All are

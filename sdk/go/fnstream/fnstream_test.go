@@ -15,7 +15,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 func serve(t *testing.T, h http.HandlerFunc) *Client {

@@ -17,8 +17,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	"github.com/lu2000luk/kild/sdk/go/fsroot"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	"github.com/oxums/kild/sdk/go/fsroot"
 )
 
 // The file calls go through the daemon's archive API (GET, PUT

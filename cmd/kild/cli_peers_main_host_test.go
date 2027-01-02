@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/sso"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/sso"
+	"github.com/oxums/kild/core/store"
 )
 
 // TestCLIMainCutOffOnHost: the command needs the data directory and nothing else, not even the master key,

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
+	"github.com/oxums/kild/plugins/builder/internal/bk"
 )
 
 const cachePrefix = "r" // of the names of Railpack's folders, below the build's own namespace

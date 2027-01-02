@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Exec runs a pretend shell: enough for the web terminal to feel real

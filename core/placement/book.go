@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/gpu"
+	"github.com/oxums/kild/core/store"
 )
 
 // States of a placement.

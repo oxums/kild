@@ -30,7 +30,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"github.com/lu2000luk/kild/core/component/nativeshim"
+	"github.com/oxums/kild/core/component/nativeshim"
 )
 
 // Settings is the first frame, `Settings` in tools/f-wasm/src/component.rs.

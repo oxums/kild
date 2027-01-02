@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 // In runs f on a thread that joined the network namespace at path. What f

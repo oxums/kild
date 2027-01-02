@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // The tunnel: the node dials, both sides say hello over HTTP/1.1, then the roles

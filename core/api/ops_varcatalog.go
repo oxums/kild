@@ -9,9 +9,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/vars"
 )
 
 type CatalogKey struct {

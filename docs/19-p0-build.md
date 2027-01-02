@@ -6,7 +6,7 @@ How the P0 work (Linear OXU-628 to OXU-632) is split between parallel agents wor
 
 | Piece | Where | Notes |
 |---|---|---|
-| Go module | `go.mod`, module `github.com/lu2000luk/kild` | Shared. Add deps with `go get`; run `go mod tidy` if another agent's change breaks the build. Never revert another agent's lines |
+| Go module | `go.mod`, module `github.com/oxums/kild` | Shared. Add deps with `go get`; run `go mod tidy` if another agent's change breaks the build. Never revert another agent's lines |
 | Config system | `core/config` | Every tunable is a `config.New*` declared next to the code that uses it. Keys are dotted: `<area>.<thing>.<name>` (`live.flush.interval`, `ui.canvas.wire.stiffness`). UI-only settings are registered in Go too (in `core/config/ui.go`, owned by the UI agent) with `ClientVisible()` so they are served, overridable per user, and editable in Settings |
 | Live protocol | `proto/kild/live/v1/live.proto` | WebSocket `GET /v1/live`, binary protobuf frames, topic pub/sub. Topic names are listed in the file |
 | Codegen | `buf.yaml`, `buf.gen.yaml`, output `gen/` (Go) and `web/src/gen/` (TS) | `buf generate` regenerates everything; it is idempotent, so concurrent runs are harmless |

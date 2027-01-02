@@ -14,8 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/helpers"
 )
 
 // helpersManager builds a Manager from <data>/instance.yaml and KILD_* env.

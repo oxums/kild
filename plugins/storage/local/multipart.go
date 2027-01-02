@@ -16,8 +16,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
-	"github.com/lu2000luk/kild/plugins/storage/internal/blob"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
+	"github.com/oxums/kild/plugins/storage/internal/blob"
 )
 
 // uploadMeta is uploads/<id>/upload.json.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // TestKVKindValues: a key-value store's KV_URL and tokens resolve through a

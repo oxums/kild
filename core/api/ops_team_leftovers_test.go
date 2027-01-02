@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/store"
 )
 
 // D311: an admin lists and deletes what deleted users left (kept by D309):

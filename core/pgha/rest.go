@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/store"
 )
 
 // Talking to the members' Patroni and to the voters. Every request goes

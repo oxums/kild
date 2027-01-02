@@ -24,10 +24,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
 )
 
 // KindGitCredential is a person's git credential for one host (scope user, id "<user>:<host>").

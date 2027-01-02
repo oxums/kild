@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/core/telemetry/cgroup"
 )
 
 // cgroupDir is the VM's cgroup on the host: its monitor and its Firecracker,

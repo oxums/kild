@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/dbx"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/rotation"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/dbx"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/rotation"
+	"github.com/oxums/kild/core/store"
 )
 
 // ErrCrash is what a save returns at CrashAt: the process "dies" there.

@@ -30,11 +30,11 @@ import (
 	"sync"
 	"time"
 
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/volume/dir"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 const ID = "v/nfs"

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lu2000luk/kild/plugins/internal/forge/forgetest"
+	"github.com/oxums/kild/plugins/internal/forge/forgetest"
 )
 
 // Token is the access token the fake accepts.

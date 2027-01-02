@@ -12,13 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/component"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/plugins/ai/internal/aitest"
-	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
-	"github.com/lu2000luk/kild/plugins/ai/openai"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/plugins/ai/internal/aitest"
+	"github.com/oxums/kild/plugins/ai/internal/kit"
+	"github.com/oxums/kild/plugins/ai/openai"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // emulator is a small stand-in for OpenAI's Responses API: GET /v1/models,

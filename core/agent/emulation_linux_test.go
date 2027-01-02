@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/emulation"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/emulation"
 )
 
 func handlers(t *testing.T) string {

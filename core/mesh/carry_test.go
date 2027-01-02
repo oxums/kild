@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/nodes"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/core/nodes"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 func peer(r *networkv1.SetMeshRequest, id string) *networkv1.MeshPeer {

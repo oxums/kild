@@ -23,10 +23,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/component/index"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
-	indexrepo "github.com/lu2000luk/kild/index"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/component/index"
+	"github.com/oxums/kild/core/webhooks/outbound"
+	indexrepo "github.com/oxums/kild/index"
 )
 
 func init() {

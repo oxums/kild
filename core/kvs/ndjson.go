@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	kvv1 "github.com/lu2000luk/kild/gen/kild/kv/v1"
-	"github.com/lu2000luk/kild/plugins/kv/builtin"
+	kvv1 "github.com/oxums/kild/gen/kild/kv/v1"
+	"github.com/oxums/kild/plugins/kv/builtin"
 )
 
 // Line is one key of an export or import (NDJSON, one per line).

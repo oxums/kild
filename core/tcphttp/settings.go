@@ -3,7 +3,7 @@ package tcphttp
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // How an address is reached (tcp_http.form, Address.Form).

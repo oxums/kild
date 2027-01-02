@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lu2000luk/kild/core/static"
+	"github.com/oxums/kild/core/static"
 	"github.com/spf13/cobra"
 )
 

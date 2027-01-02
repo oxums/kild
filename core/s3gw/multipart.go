@@ -9,7 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
 )
 
 type initiateXML struct {

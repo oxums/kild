@@ -3,9 +3,9 @@ package api
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/tokens"
-	"github.com/lu2000luk/kild/core/webhooks"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/tokens"
+	"github.com/oxums/kild/core/webhooks"
 )
 
 // apiP2 holds the P2 api area's services (OXU-643): token types and

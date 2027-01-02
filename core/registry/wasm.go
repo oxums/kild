@@ -34,8 +34,8 @@ import (
 	"syscall"
 	"unicode"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 const (

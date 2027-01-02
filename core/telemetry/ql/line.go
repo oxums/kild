@@ -3,7 +3,7 @@ package ql
 import (
 	"strings"
 
-	"github.com/lu2000luk/kild/core/telemetry/query"
+	"github.com/oxums/kild/core/telemetry/query"
 )
 
 // Line is a logs or http query reduced to what one log line decides (D213):

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 // Hooks: the hook rotator asks a function of the environment (fn:<id>) or a

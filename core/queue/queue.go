@@ -24,8 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store"
 )
 
 var scoped = config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment)

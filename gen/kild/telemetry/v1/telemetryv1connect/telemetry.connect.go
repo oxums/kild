@@ -14,7 +14,7 @@ import (
 	connect "connectrpc.com/connect"
 	context "context"
 	errors "errors"
-	v1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	v1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 	http "net/http"
 	strings "strings"
 )

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/compat/internal/compattest"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/kvs"
+	"github.com/oxums/kild/core/compat/internal/compattest"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/kvs"
 )
 
 // TestEvents is the second half of case 7: which events a change makes, over go-redis in both versions.

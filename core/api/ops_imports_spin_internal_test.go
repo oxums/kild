@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/core/imports/spin"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/functions"
+	"github.com/oxums/kild/core/imports/spin"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // A repository over HTTP: the manifest, a component in it, one that has to be built, and nothing outside of it.

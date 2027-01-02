@@ -23,13 +23,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
-	"github.com/lu2000luk/kild/plugins/ingress/caddy"
-	"github.com/lu2000luk/kild/plugins/network/bridge"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/gen/kild/ingress/v1/ingressv1connect"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/oxums/kild/plugins/ingress/caddy"
+	"github.com/oxums/kild/plugins/network/bridge"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const (

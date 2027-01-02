@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/envs"
-	"github.com/lu2000luk/kild/core/store"
-	cfake "github.com/lu2000luk/kild/plugins/container/fake"
-	vfake "github.com/lu2000luk/kild/plugins/volume/fake"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/envs"
+	"github.com/oxums/kild/core/store"
+	cfake "github.com/oxums/kild/plugins/container/fake"
+	vfake "github.com/oxums/kild/plugins/volume/fake"
 )
 
 type iacMap = map[string]any

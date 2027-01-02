@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/lu2000luk/kild/core/domain"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/core/domain"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // EgressPolicy, when set (core/egress, D89), gives the egress policy a

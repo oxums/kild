@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/lu2000luk/kild/core/doctor"
+	"github.com/oxums/kild/core/doctor"
 )
 
 // riscvHost is a riscv64 server for which Kild has these helper programs.

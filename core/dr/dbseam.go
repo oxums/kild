@@ -3,8 +3,8 @@ package dr
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/dr/dbfile"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/dr/dbfile"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // FileWriter and FileReader are core/dr/dbfile's file access contract.

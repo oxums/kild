@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/vars"
 )
 
 // Secrets seals and opens one environment's values. owner is the resource id

@@ -8,9 +8,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/store"
 )
 
 // Leftovers of deleted users (D311): records an admin kept when deleting

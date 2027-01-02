@@ -3,7 +3,7 @@ package cow
 import (
 	"fmt"
 
-	"github.com/lu2000luk/kild/plugins/volume/dir"
+	"github.com/oxums/kild/plugins/volume/dir"
 )
 
 // Schema is an instance schema with the Common properties first, then extra

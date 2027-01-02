@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/lu2000luk/kild/core/toolcache/folders"
+	"github.com/oxums/kild/core/toolcache/folders"
 )
 
 func main() {

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/netx"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/netx"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // relayEngine relays to one server that sends back what it gets, line by line, and says when it hears the end.

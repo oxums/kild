@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 func cacheParams(t *testing.T, c Config, text string) map[string]json.RawMessage {

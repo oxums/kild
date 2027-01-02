@@ -22,9 +22,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dataapi"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dataapi"
+	"github.com/oxums/kild/core/domain"
 )
 
 // rig is the data API with this package on it, as the function runner sees it.

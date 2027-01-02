@@ -22,13 +22,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/ai/gateway"
-	"github.com/lu2000luk/kild/core/coding/fxlink"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/sandbox"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/ai/gateway"
+	"github.com/oxums/kild/core/coding/fxlink"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/sandbox"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // fx (fx.sh) does the work of a task whose sandbox has it (D457), and asks the

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/router/gate"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/router/gate"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 func gateTable(t *testing.T, core string) *ingressv1.RouteSnapshot {

@@ -18,8 +18,8 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
 
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // TestProjectQuota proves two volumes in one size group can't exceed the

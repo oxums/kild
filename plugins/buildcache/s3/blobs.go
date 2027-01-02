@@ -29,8 +29,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	"github.com/lu2000luk/kild/plugins/buildcache/internal/blobs"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	"github.com/oxums/kild/plugins/buildcache/internal/blobs"
 )
 
 // maxPut is S3's largest single PutObject (multipart uploads are not used).

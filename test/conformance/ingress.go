@@ -12,8 +12,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/gen/kild/ingress/v1/ingressv1connect"
 )
 
 func ingressClient(t *T) ingressv1connect.IngressServiceClient {

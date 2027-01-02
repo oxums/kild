@@ -39,17 +39,17 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
-	"github.com/lu2000luk/kild/plugins/container/container"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/volume/cow"
-	"github.com/lu2000luk/kild/plugins/volume/image"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
+	"github.com/oxums/kild/plugins/container/container"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/volume/cow"
+	"github.com/oxums/kild/plugins/volume/image"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 const ID = "c/microvm"

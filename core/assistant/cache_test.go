@@ -7,9 +7,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/assistant"
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/assistant"
+	"github.com/oxums/kild/core/config"
 )
 
 func det(t *testing.T, m proto.Message) []byte {

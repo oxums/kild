@@ -15,7 +15,7 @@ package fneditor
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 var group = config.GroupOf("Function editor")
@@ -26,7 +26,7 @@ var (
 	SetURL = config.NewString("functions.editor.vscode.url", "https://registry.npmjs.org/vscode-web/-/vscode-web-1.91.1.tgz", group, config.IsAdvanced(),
 		config.Desc("VS Code for the Web download", "Where Kild downloads the browser build of VS Code OSS (MIT) on first use: an https:// URL, or file:///path/to/build.tar.gz for servers without internet. "+
 			"A .tar.gz with the build under functions.editor.vscode.root. Kild's own builds of microsoft/vscode release tags (ES modules, VS Code 1.94 and later) come from the vscode-web workflow: "+
-			"https://github.com/lu2000luk/kild/releases/download/vscode-web-<tag>/vscode-web-<tag>.tar.gz with root vscode-web. Changing it downloads again."))
+			"https://github.com/oxums/kild/releases/download/vscode-web-<tag>/vscode-web-<tag>.tar.gz with root vscode-web. Changing it downloads again."))
 	SetIntegrity = config.NewString("functions.editor.vscode.integrity", "sha512-kzrbnxxmAmBDBLcTXQBM5Ehucdf35MI4pX1DHMPa6SFFg4IVKd18Qn6TrdG+VT4O4fk6nySovNP22GHky3nD8Q==", group, config.IsAdvanced(),
 		config.Desc("VS Code download checksum", "The download's Subresource Integrity hash (sha256-…, sha384-… or sha512-…, base64). A file that does not match is refused and nothing is installed. "+
 			"Empty: the checksum published next to the archive, <url>.sri (the vscode-web workflow writes it). Pinning it here means a changed release can never be installed."))

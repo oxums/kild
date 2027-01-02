@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // Archive parts (Header.Includes) and their directories inside the tar.

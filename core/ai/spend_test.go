@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/config"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/config"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 func TestPriceCostInMicroDollars(t *testing.T) {

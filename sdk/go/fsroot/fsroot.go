@@ -30,7 +30,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
 )
 
 // Options tune a Tree.

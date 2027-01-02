@@ -30,9 +30,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/image"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/oxums/kild/core/image"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/sandbox"
 
 	"github.com/containerd/containerd/v2/core/remotes/docker"
 	"github.com/opencontainers/go-digest"

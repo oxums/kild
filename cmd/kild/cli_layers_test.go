@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/layers"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/layers"
 )
 
 func quietly(t *testing.T) *bytes.Buffer {

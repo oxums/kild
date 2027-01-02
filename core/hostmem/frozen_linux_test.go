@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/core/telemetry/cgroup"
 )
 
 // diskProgram is a neighbour on the same disk: every 10 ms it reads 4 KiB from it and writes 4 KiB to it, and says

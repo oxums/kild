@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // CannotRun says why image is refused for arch, "" when it is not.

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
+	"github.com/oxums/kild/core/component"
 )
 
 // Start settles sandboxes a restart left half-way and runs the timeout loop until Stop.

@@ -17,8 +17,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
 )
 
 // The other side: the repository an index is made from. It is a folder in git

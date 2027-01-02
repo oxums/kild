@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lu2000luk/kild/core/sso"
+	"github.com/oxums/kild/core/sso"
 )
 
 // The cut-off on the server's own host. A server that runs beside it notices at every request, and ends what is

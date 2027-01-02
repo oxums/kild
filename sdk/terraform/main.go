@@ -9,7 +9,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 
-	"github.com/lu2000luk/kild/sdk/terraform/internal/provider"
+	"github.com/oxums/kild/sdk/terraform/internal/provider"
 )
 
 var version = "dev" // set by the release build

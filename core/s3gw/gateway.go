@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/gen/kild/storage/v1/storagev1connect"
 )
 
 // Permission is what a key may do in its bucket.

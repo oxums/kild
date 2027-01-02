@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/vars"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/vars"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 
 // What really ran at a moment. The settings of then can be ahead of it: somebody

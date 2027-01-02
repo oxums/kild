@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/store"
 )
 
 // Live reload of file mounts (P2b, runops; deploy/sharedfiles.go): what a

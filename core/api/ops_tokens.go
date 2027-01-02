@@ -13,9 +13,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/tokens"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/tokens"
 )
 
 // registerTokens: token types, rotation and OIDC federation (core/tokens).

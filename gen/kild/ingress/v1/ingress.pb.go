@@ -14,7 +14,7 @@
 package ingressv1
 
 import (
-	v1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	v1 "github.com/oxums/kild/gen/kild/component/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -3798,7 +3798,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\vWatchStatus\x12#.kild.ingress.v1.WatchStatusRequest\x1a$.kild.ingress.v1.WatchStatusResponse0\x01\x12W\n" +
 	"\n" +
 	"AccessLogs\x12\".kild.ingress.v1.AccessLogsRequest\x1a#.kild.ingress.v1.AccessLogsResponse0\x01\x12m\n" +
-	"\x12ExportCertificates\x12*.kild.ingress.v1.ExportCertificatesRequest\x1a+.kild.ingress.v1.ExportCertificatesResponseB9Z7github.com/lu2000luk/kild/gen/kild/ingress/v1;ingressv1b\x06proto3"
+	"\x12ExportCertificates\x12*.kild.ingress.v1.ExportCertificatesRequest\x1a+.kild.ingress.v1.ExportCertificatesResponseB9Z7github.com/oxums/kild/gen/kild/ingress/v1;ingressv1b\x06proto3"
 
 var (
 	file_kild_ingress_v1_ingress_proto_rawDescOnce sync.Once

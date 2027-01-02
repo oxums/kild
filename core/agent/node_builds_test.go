@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/nodes/link"
 )
 
 // The server hears with every heartbeat whether images can be built here, and

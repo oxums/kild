@@ -45,10 +45,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/projdb"
-	kvv1 "github.com/lu2000luk/kild/gen/kild/kv/v1"
-	"github.com/lu2000luk/kild/gen/kild/kv/v1/kvv1connect"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/projdb"
+	kvv1 "github.com/oxums/kild/gen/kild/kv/v1"
+	"github.com/oxums/kild/gen/kild/kv/v1/kvv1connect"
 )
 
 // File is the projdb schema family: a store lives in "kv_<suffix>.db".

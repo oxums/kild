@@ -12,10 +12,10 @@ import (
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/pkg/namespaces"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/image"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/image"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // imageService connects to containerd on first use, so an agent whose

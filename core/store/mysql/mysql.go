@@ -30,11 +30,11 @@ import (
 	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/pressly/goose/v3"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	"github.com/lu2000luk/kild/core/store/sqlite/sqlrw"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/store/sqlite/sqlrw"
 )
 
 // Settings, read when the store opens (instance.yaml or KILD_* only).

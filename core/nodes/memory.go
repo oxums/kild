@@ -6,10 +6,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
-	"github.com/lu2000luk/kild/gen/kild/node/v1/nodev1connect"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/nodes/link"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/gen/kild/node/v1/nodev1connect"
 )
 
 // ReadMemory asks a node how it is off for memory now.

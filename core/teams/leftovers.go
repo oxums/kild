@@ -7,9 +7,9 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/store"
 )
 
 // LeftoverOwner is a deleted user and the owned records an admin kept when

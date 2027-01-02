@@ -28,11 +28,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lu2000luk/kild/core/compat"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/kvs"
-	"github.com/lu2000luk/kild/core/netx"
+	"github.com/oxums/kild/core/compat"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/kvs"
+	"github.com/oxums/kild/core/netx"
 )
 
 var (

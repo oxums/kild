@@ -7,6 +7,6 @@ package main
 // under the root agent (agent.HostSide); compiled in so `kild agent
 // component <id>` and `kild conformance` can start them.
 import (
-	_ "github.com/lu2000luk/kild/plugins/container/gvisor"
-	_ "github.com/lu2000luk/kild/plugins/volume/nfs"
+	_ "github.com/oxums/kild/plugins/container/gvisor"
+	_ "github.com/oxums/kild/plugins/volume/nfs"
 )

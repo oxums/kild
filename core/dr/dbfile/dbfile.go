@@ -31,7 +31,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // Format is the manifest's format tag.

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/templates"
-	"github.com/lu2000luk/kild/core/vars"
-	bundled "github.com/lu2000luk/kild/templates"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/templates"
+	"github.com/oxums/kild/core/vars"
+	bundled "github.com/oxums/kild/templates"
 )
 
 var secretWords = []string{"PASSWORD", "PASSWD", "PASS", "SECRET", "TOKEN", "KEY", "PRIVATE", "CREDENTIAL", "AUTH", "SALT", "DSN", "CERT"}

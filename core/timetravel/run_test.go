@@ -14,10 +14,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/pitr"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/pitr"
+	"github.com/oxums/kild/core/store"
 )
 
 // here is the world of the environment without the volumes that lie beside it.

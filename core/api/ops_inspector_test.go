@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 type captureURLView struct {
@@ -19,8 +19,8 @@ type captureURLView struct {
 type capturePage struct {
 	Items []struct {
 		ID, Path, Method, Source, ReplayOf, Error, Target string
-		Status                                           int
-		Replay, Failed                                   bool
+		Status                                            int
+		Replay, Failed                                    bool
 	}
 }
 

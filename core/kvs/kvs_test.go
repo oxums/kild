@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dataapi"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/projdb"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	"github.com/lu2000luk/kild/plugins/kv/builtin"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dataapi"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/projdb"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	"github.com/oxums/kild/plugins/kv/builtin"
 )
 
 type rig struct {

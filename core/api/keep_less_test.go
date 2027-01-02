@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // A lower "how much to keep" is refused with what it deletes until that is

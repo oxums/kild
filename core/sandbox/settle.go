@@ -10,12 +10,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/store"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/store"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Saving or restoring a sandbox can lose its answer: the connection to a node

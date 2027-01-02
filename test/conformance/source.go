@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/gen/kild/source/v1/sourcev1connect"
 )
 
 func sourceClient(t *T) sourcev1connect.SourceServiceClient {

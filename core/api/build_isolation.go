@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/previews"
-	"github.com/lu2000luk/kild/core/store"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/previews"
+	"github.com/oxums/kild/core/store"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // newIsolator wires the builds in microVMs (builder.isolation, D359) to the

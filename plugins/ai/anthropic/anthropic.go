@@ -48,11 +48,11 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/ssestream"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/gen/kild/ai/v1/aiv1connect"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/plugins/ai/internal/kit"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const (

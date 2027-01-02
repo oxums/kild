@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/store"
 )
 
 // D309: deleting a user deletes their git credentials and own AI keys

@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/plugins/source/gitlab/gltest"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/plugins/source/gitlab/gltest"
 )
 
 func TestProposeChange(t *testing.T) {

@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/doctor"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/doctor"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/tailscale"
 )
 
 // Over Tailscale (D463) a machine reaches the server through its own Tailscale, which

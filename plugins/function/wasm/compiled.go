@@ -18,8 +18,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/plugins/function/internal/isolate"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/plugins/function/internal/isolate"
 )
 
 // Compiled code from another runner (core/functions/compiled.go). This side

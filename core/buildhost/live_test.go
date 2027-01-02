@@ -37,16 +37,16 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
-	_ "github.com/lu2000luk/kild/plugins/builder/dockerfile"
-	_ "github.com/lu2000luk/kild/plugins/builder/nixpacks"
-	_ "github.com/lu2000luk/kild/plugins/builder/railpack"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
+	_ "github.com/oxums/kild/plugins/builder/dockerfile"
+	_ "github.com/oxums/kild/plugins/builder/nixpacks"
+	_ "github.com/oxums/kild/plugins/builder/railpack"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // TestMain lets this program be what the agent starts, and an agent to kill.

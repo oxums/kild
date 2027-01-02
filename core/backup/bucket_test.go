@@ -15,8 +15,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
-	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
+	"github.com/oxums/kild/gen/kild/storage/v1/storagev1connect"
 )
 
 // fakeStorage is an in-memory kild.storage.v1 component.

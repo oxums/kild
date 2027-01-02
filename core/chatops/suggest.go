@@ -11,11 +11,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/envs"
-	"github.com/lu2000luk/kild/core/store"
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
-	"github.com/lu2000luk/kild/gen/kild/chat/v1/chatv1connect"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/envs"
+	"github.com/oxums/kild/core/store"
+	chatv1 "github.com/oxums/kild/gen/kild/chat/v1"
+	"github.com/oxums/kild/gen/kild/chat/v1/chatv1connect"
 )
 
 // Suggestions while someone fills in a command (D398). The platform waits

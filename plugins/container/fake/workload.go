@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 // workload is one pretend workload. Its state is a pure function of the

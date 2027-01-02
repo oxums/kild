@@ -36,8 +36,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/ai"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/core/ai"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // Path is the only one that is served.

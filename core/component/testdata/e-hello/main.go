@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/lu2000luk/kild/plugins/egress/fake"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/plugins/egress/fake"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // ID is the id the package manifest declares.

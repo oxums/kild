@@ -15,9 +15,9 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/netx"
-	rules "github.com/lu2000luk/kild/core/router"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/netx"
+	rules "github.com/oxums/kild/core/router"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // The router keeps no Caddyfile: every applied snapshot becomes one Caddy JSON

@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
 )
 
 func TestBackendFit(t *testing.T) {

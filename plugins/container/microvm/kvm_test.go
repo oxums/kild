@@ -47,17 +47,17 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
-	"github.com/lu2000luk/kild/plugins/volume/image"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/oxums/kild/plugins/volume/dir"
+	"github.com/oxums/kild/plugins/volume/image"
+	"github.com/oxums/kild/test/conformance"
 )
 
 const (

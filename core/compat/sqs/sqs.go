@@ -32,13 +32,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/compat"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/queues"
-	"github.com/lu2000luk/kild/core/s3gw"
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
-	"github.com/lu2000luk/kild/plugins/queue/builtin"
+	"github.com/oxums/kild/core/compat"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/queues"
+	"github.com/oxums/kild/core/s3gw"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
+	"github.com/oxums/kild/plugins/queue/builtin"
 )
 
 var (

@@ -18,8 +18,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	upd "github.com/lu2000luk/kild/core/update"
-	"github.com/lu2000luk/kild/scripts"
+	upd "github.com/oxums/kild/core/update"
+	"github.com/oxums/kild/scripts"
 )
 
 func init() {

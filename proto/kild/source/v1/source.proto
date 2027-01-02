@@ -10,7 +10,7 @@ package kild.source.v1;
 
 import "kild/component/v1/component.proto";
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/source/v1;sourcev1";
+option go_package = "github.com/oxums/kild/gen/kild/source/v1;sourcev1";
 
 service SourceService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);

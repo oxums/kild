@@ -7,9 +7,9 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 
-	"github.com/lu2000luk/kild/core/component"
-	kvredis "github.com/lu2000luk/kild/plugins/kv/redis"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	kvredis "github.com/oxums/kild/plugins/kv/redis"
+	"github.com/oxums/kild/test/conformance"
 )
 
 func TestConformance(t *testing.T) {

@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/lu2000luk/kild/core/component"
+	"github.com/oxums/kild/core/component"
 )
 
 type pkgStatus struct {

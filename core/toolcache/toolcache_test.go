@@ -18,12 +18,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/toolcache/folders"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
-	"github.com/lu2000luk/kild/plugins/buildcache/fake"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/toolcache/folders"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	"github.com/oxums/kild/gen/kild/buildcache/v1/buildcachev1connect"
+	"github.com/oxums/kild/plugins/buildcache/fake"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // testService is a Service on bc/fake (real blob files in a temporary

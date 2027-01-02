@@ -7,8 +7,8 @@ import (
 	caddyv2 "github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 
-	"github.com/lu2000luk/kild/core/tracectx"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/tracectx"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Spans of requests (D462): on routes with tracing the http.handlers.kild_trace

@@ -27,11 +27,11 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/sso"
-	"github.com/lu2000luk/kild/plugins/source/github"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/sso"
+	"github.com/oxums/kild/plugins/source/github"
 )
 
 const evGitHubHook = "sources.github.hook"

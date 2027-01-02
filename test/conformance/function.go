@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
 )
 
 // The function every scenario deploys. It answers the same on every isolate

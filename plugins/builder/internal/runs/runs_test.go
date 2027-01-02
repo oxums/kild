@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // Kild asks again with the same id when the builder went away under a build. What

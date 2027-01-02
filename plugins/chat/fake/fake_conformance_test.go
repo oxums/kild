@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/plugins/chat/fake"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/plugins/chat/fake"
+	"github.com/oxums/kild/test/conformance"
 )
 
 func init() {

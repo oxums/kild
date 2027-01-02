@@ -8,8 +8,8 @@ import (
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/config"
-	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	"github.com/oxums/kild/core/config"
+	livev1 "github.com/oxums/kild/gen/kild/live/v1"
 )
 
 var compressionModes = map[string]websocket.CompressionMode{

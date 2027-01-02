@@ -8,8 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
 )
 
 // TreeResource is one resource of GET /v1/tree: what `kild list` prints.

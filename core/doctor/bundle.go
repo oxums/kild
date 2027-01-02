@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
+	"github.com/oxums/kild/core/component"
 )
 
 // ComponentChecks turns component instances into checks: one per instance.

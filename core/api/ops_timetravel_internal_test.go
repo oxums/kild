@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/dataapi"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	"github.com/lu2000luk/kild/core/timetravel"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/dataapi"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/timetravel"
+	"github.com/oxums/kild/core/vars"
 )
 
 type lockedStore struct{ store.Store }

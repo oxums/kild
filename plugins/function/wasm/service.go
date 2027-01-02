@@ -14,10 +14,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
-	"github.com/lu2000luk/kild/plugins/function/internal/manifest"
-	"github.com/lu2000luk/kild/plugins/function/wasm/presets"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/oxums/kild/plugins/function/internal/manifest"
+	"github.com/oxums/kild/plugins/function/wasm/presets"
 )
 
 type service struct {

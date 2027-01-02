@@ -17,7 +17,7 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Device files are the Container Device Interface (CDI,

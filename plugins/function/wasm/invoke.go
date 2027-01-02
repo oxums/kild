@@ -14,8 +14,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/sdk/go/fnstream"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/sdk/go/fnstream"
 )
 
 // answerGrace is how much longer than the call's timeout Kild waits for the

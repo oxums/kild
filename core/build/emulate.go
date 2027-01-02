@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 var setEmulate = config.NewBool("build.nodes.emulate", true, buildScopes, buildGroup,

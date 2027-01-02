@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/ingress/internal/split"
 )
 
 // The release split (D196, HttpRoute.split) on the template routers. Each

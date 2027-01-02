@@ -2,8 +2,8 @@
 package main
 
 import (
-	"github.com/lu2000luk/kild/plugins/volume/nfs"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/plugins/volume/nfs"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 func main() { sdk.Main(nfs.New) }

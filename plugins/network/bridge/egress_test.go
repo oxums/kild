@@ -13,8 +13,8 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/net/dns/dnsmessage"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // Egress (D89): an allow-listed workload on a WireGuard path gets its sets,

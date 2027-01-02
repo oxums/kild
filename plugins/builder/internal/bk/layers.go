@@ -29,8 +29,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/layers"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/layers"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 const (

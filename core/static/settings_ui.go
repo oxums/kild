@@ -3,7 +3,7 @@ package static
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Settings for the static site screens (web/src/static, D208): the browser

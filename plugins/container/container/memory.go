@@ -18,8 +18,8 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Memory policy (P2b): a soft limit (memory.high) under the kill line

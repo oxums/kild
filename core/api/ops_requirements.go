@@ -24,13 +24,13 @@ import (
 	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/agent"
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/agent"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 var (

@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/doctor"
-	upd "github.com/lu2000luk/kild/core/update"
+	"github.com/oxums/kild/core/doctor"
+	upd "github.com/oxums/kild/core/update"
 )
 
 // userDoctor builds the user-mode report.

@@ -3,8 +3,8 @@ package sso
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/domain"
 )
 
 // One "Connect GitHub": creating (or adopting) the GitHub App also creates its

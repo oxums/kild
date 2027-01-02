@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/plugins/container/vmnet"
+	"github.com/oxums/kild/plugins/container/vmnet"
 )
 
 // A machine's network. The network component made a namespace with an

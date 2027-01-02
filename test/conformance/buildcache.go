@@ -5,8 +5,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	"github.com/oxums/kild/gen/kild/buildcache/v1/buildcachev1connect"
 )
 
 func buildcacheClient(t *T) buildcachev1connect.BuildCacheServiceClient {

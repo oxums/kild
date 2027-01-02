@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/toolcache/folders"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/toolcache/folders"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
 )
 
 // The rules of D471, each as somebody who tries to get past it.

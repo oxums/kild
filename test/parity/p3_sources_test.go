@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/lu2000luk/kild/plugins/source/gitlab/gltest"
+	"github.com/oxums/kild/plugins/source/gitlab/gltest"
 )
 
 // P3 sources (docs/29, D101–D104). Public API only; GitLab and Railway are

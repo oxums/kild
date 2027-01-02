@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/vars"
 )
 
 // One resource, or one shared variable, by its key (D376): what a tool that

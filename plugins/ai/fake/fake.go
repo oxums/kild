@@ -29,12 +29,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
-	"github.com/lu2000luk/kild/plugins/ai/internal/estimate"
-	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/gen/kild/ai/v1/aiv1connect"
+	"github.com/oxums/kild/plugins/ai/internal/estimate"
+	"github.com/oxums/kild/plugins/ai/internal/kit"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 const ID = "ai/fake"

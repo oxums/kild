@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/buildhost"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/buildhost"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // What a machine is for, and whether it can build images (D413, docs/36

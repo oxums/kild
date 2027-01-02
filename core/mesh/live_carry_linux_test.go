@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/nodes/link"
 )
 
 // The way without UDP with real kernels (D427): the carriers have their sockets

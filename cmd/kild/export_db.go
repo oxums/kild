@@ -15,14 +15,14 @@ import (
 	"github.com/spf13/cobra"
 	_ "modernc.org/sqlite" // the probe below opens the file directly
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dr/dbfile"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store/mysql"
-	"github.com/lu2000luk/kild/core/store/postgres"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dr/dbfile"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store/mysql"
+	"github.com/oxums/kild/core/store/postgres"
+	"github.com/oxums/kild/core/store/sqlite"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // openConfiguredStore opens the system database store.engine names: SQLite in

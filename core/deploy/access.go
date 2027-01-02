@@ -3,7 +3,7 @@ package deploy
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Seams for the web terminal, the file browser and the SSH gateway

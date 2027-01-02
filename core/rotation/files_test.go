@@ -4,9 +4,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/rotation"
-	"github.com/lu2000luk/kild/core/rotation/rotationtest"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/rotation"
+	"github.com/oxums/kild/core/rotation/rotationtest"
 )
 
 // TestPasswordOnlyInAFile: a service that has the database's password only in a

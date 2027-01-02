@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/layers"
-	"github.com/lu2000luk/kild/core/toolcache/folders"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/layers"
+	"github.com/oxums/kild/core/toolcache/folders"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 func TestParseCacheMount(t *testing.T) {

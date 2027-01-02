@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // shape writes a query's graphs as the parts they draw: "0 1|2".

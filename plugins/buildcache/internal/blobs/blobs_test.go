@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
 )
 
 func newStore(t *testing.T) *Store {

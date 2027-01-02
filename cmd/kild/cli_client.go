@@ -21,10 +21,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/fixes"
-	"github.com/lu2000luk/kild/core/iac"
+	"github.com/oxums/kild/core/fixes"
+	"github.com/oxums/kild/core/iac"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // Flags shared by every command that talks to a server.

@@ -886,7 +886,7 @@ const file_kild_dns_v1_dns_proto_rawDesc = "" +
 	"\tListZones\x12\x1d.kild.dns.v1.ListZonesRequest\x1a\x1e.kild.dns.v1.ListZonesResponse\x12P\n" +
 	"\vListRecords\x12\x1f.kild.dns.v1.ListRecordsRequest\x1a .kild.dns.v1.ListRecordsResponse\x12V\n" +
 	"\rUpsertRecords\x12!.kild.dns.v1.UpsertRecordsRequest\x1a\".kild.dns.v1.UpsertRecordsResponse\x12V\n" +
-	"\rDeleteRecords\x12!.kild.dns.v1.DeleteRecordsRequest\x1a\".kild.dns.v1.DeleteRecordsResponseB1Z/github.com/lu2000luk/kild/gen/kild/dns/v1;dnsv1b\x06proto3"
+	"\rDeleteRecords\x12!.kild.dns.v1.DeleteRecordsRequest\x1a\".kild.dns.v1.DeleteRecordsResponseB1Z/github.com/oxums/kild/gen/kild/dns/v1;dnsv1b\x06proto3"
 
 var (
 	file_kild_dns_v1_dns_proto_rawDescOnce sync.Once

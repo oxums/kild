@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // Builds of the server this machine joined (docs/36 `buildnodes`, D412). They are

@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/lu2000luk/kild/core/config"
-	kconnect "github.com/lu2000luk/kild/core/connect"
+	"github.com/oxums/kild/core/config"
+	kconnect "github.com/oxums/kild/core/connect"
 )
 
 // Every kild connect route (D211): the switch, both modes, the device list,

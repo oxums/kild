@@ -27,9 +27,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/iac"
-	"github.com/lu2000luk/kild/core/iac/ts"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/iac"
+	"github.com/oxums/kild/core/iac/ts"
 )
 
 var iacf struct {

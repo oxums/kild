@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
 )
 
 // A service that needs longer than deploy.sleep.wake_timeout goes on starting,

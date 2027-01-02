@@ -7,8 +7,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/gen/kild/ai/v1/aiv1connect"
 )
 
 // The ai suite (docs/10 "Model providers"): a provider streams one turn,

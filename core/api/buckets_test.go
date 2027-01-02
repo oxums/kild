@@ -14,7 +14,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	_ "github.com/lu2000luk/kild/plugins/storage/fake" // s/fake for the bucket tests
+	_ "github.com/oxums/kild/plugins/storage/fake" // s/fake for the bucket tests
 )
 
 type bucketView struct {

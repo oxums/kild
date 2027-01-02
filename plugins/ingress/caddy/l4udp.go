@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lu2000luk/kild/core/netx"
-	"github.com/lu2000luk/kild/core/portprobe"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/netx"
+	"github.com/oxums/kild/core/portprobe"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // UDP proxies (L4 routes with protocol "udp"): one socket per public port and

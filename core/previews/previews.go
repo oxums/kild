@@ -41,17 +41,17 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/activity"
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/envs"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/store"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
+	"github.com/oxums/kild/core/activity"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/envs"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/store"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/gen/kild/source/v1/sourcev1connect"
 )
 
 var scoped = config.In(config.ScopeWorkspace, config.ScopeProject)

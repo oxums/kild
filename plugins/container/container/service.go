@@ -21,9 +21,9 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/gpu"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {

@@ -23,9 +23,9 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/functions"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/functions"
 )
 
 // testSocketIn is a client message of the test socket.

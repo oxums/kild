@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/functions"
+	"github.com/oxums/kild/core/functions"
 )
 
 func TestApplyWorkcopy(t *testing.T) {

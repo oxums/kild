@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/telemetry/query"
+	"github.com/oxums/kild/core/telemetry/query"
 )
 
 // Field is a name a source understands, in filters and `by`.

@@ -20,11 +20,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/domain"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
-	"github.com/lu2000luk/kild/plugins/function/wasm"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/domain"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/oxums/kild/plugins/function/wasm"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 func (r *compRunner) CompileArtifact(_ context.Context, req *connect.Request[functionv1.CompileArtifactRequest], st *connect.ServerStream[functionv1.CompileArtifactResponse]) error {

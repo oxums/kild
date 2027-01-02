@@ -3,9 +3,9 @@ package api
 import (
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/sso"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/sso"
+	"github.com/oxums/kild/core/store"
 )
 
 func TestGitHubAuthorAttribution(t *testing.T) {

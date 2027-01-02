@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	kvars "github.com/lu2000luk/kild/core/vars"
+	kvars "github.com/oxums/kild/core/vars"
 )
 
 type tmplDomain struct {

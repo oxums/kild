@@ -10,7 +10,7 @@ package kild.network.v1;
 
 import "kild/component/v1/component.proto";
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/network/v1;networkv1";
+option go_package = "github.com/oxums/kild/gen/kild/network/v1;networkv1";
 
 service NetworkService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);

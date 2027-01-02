@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // The one outbound client for user-supplied URLs (docs/13-security.md,

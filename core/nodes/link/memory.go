@@ -7,8 +7,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/hostmem"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/hostmem"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // Memory on the wire (D417), both ways. What comes from a node is a claim, so its numbers

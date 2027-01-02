@@ -12,9 +12,9 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // the "pgx" driver for admin connections
 
-	"github.com/lu2000luk/kild/core/store/mysql"
-	"github.com/lu2000luk/kild/core/store/postgres"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/store/mysql"
+	"github.com/oxums/kild/core/store/postgres"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 var seq atomic.Int64

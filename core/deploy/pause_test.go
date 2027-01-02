@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // routeOf is the HTTP route of the test host across every router's table (nil: none).

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/initsys"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/initsys"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // render runs `sh install.sh ARGS` with no KILD_* variables of the caller. It

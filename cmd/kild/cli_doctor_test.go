@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/doctor"
+	"github.com/oxums/kild/core/doctor"
 )
 
 func TestOfferFixes(t *testing.T) {

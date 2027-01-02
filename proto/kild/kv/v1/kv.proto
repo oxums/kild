@@ -34,7 +34,7 @@ syntax = "proto3";
 
 package kild.kv.v1;
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/kv/v1;kvv1";
+option go_package = "github.com/oxums/kild/gen/kild/kv/v1;kvv1";
 
 service KVService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);

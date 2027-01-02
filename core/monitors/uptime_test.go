@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/monitors/checks"
+	"github.com/oxums/kild/core/monitors/checks"
 )
 
 // Edge case 15: the probe says down and the instance says up: both are

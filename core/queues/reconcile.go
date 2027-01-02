@@ -11,9 +11,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
 )
 
 // KindRecord is the record kind of a queue resource's store state ("queue.resource", id = resource id).

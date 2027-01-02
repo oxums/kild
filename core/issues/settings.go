@@ -3,7 +3,7 @@ package issues
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // onByDefault is the owner's question Q8 (docs/36): errors are grouped from

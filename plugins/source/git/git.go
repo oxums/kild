@@ -35,13 +35,13 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
-	"github.com/lu2000luk/kild/plugins/gitauth"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/internal/forge"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/gen/kild/source/v1/sourcev1connect"
+	"github.com/oxums/kild/plugins/gitauth"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/internal/forge"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 const ID = "g/git"

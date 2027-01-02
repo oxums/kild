@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // The same update under OpenRC, runit and SysVinit: start, stop and restart go

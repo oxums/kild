@@ -15,10 +15,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dataapi"
-	"github.com/lu2000luk/kild/core/queue"
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dataapi"
+	"github.com/oxums/kild/core/queue"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
 )
 
 // The queue routes of the data API (D252), under /v1/data/queues/{id}/.

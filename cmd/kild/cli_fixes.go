@@ -14,7 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/fixes"
+	"github.com/oxums/kild/core/fixes"
 )
 
 func init() { root.AddCommand(fixesCommand()) }

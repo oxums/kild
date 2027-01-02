@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store"
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store"
+	chatv1 "github.com/oxums/kild/gen/kild/chat/v1"
 )
 
 // One queue per channel (edge case 10): messages go out in order, a 429

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/plugins/function/wasm/presets"
+	"github.com/oxums/kild/plugins/function/wasm/presets"
 )
 
 // The core refuses a component by capabilities.imports before a deploy, so the

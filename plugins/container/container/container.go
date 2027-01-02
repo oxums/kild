@@ -36,13 +36,13 @@ import (
 	containerd "github.com/containerd/containerd/v2/client"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	"github.com/lu2000luk/kild/core/image"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/gpu"
+	"github.com/oxums/kild/core/image"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/plugins/hostreq"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 const ID = "c/container"

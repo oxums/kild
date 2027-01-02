@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // flaky is a database that does not answer, or whose answer to a write gets lost.

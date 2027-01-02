@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/notify"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/notify"
 )
 
 // Mapped is one event of the log under its catalog name, for other followers

@@ -15,8 +15,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // A wake never asks the registry when the image is here, also with pullPolicy

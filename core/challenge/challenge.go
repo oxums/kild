@@ -26,11 +26,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/router/gate"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/router/gate"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
 )
 
 // Record kinds.

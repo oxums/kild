@@ -6,10 +6,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/keep"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/keep"
+	"github.com/oxums/kild/core/store"
 )
 
 // WindowKey is the setting that says how far back an archive goes.

@@ -11,9 +11,9 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/queue"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/queue"
+	"github.com/oxums/kild/core/store"
 )
 
 // Tiers (docs/10): isolate runners (f/deno, f/workerd, f/wasm, f/fake) run the code

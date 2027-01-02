@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // fixture is a source instance: a database with a sealed secret, an

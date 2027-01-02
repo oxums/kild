@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // How busy cards are. Nothing here opens a card, and nobody waits for one that hangs.

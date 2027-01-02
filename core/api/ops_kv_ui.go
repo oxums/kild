@@ -3,7 +3,7 @@ package api
 import (
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Settings for the key-value card, panel and dialogs (web/src/kv, D207). The

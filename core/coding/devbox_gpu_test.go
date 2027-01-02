@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/gpu"
+	"github.com/oxums/kild/core/gpu"
 )
 
 // The project may have one GPU. A dev box that has it stops, another one gets it

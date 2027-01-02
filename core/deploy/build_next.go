@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/buildnodes"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/buildnodes"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // NextBuild is where the next build of something would run.

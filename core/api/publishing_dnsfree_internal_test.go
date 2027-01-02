@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // TestDNSFreeConfirm (D137): turning DNS-free on answers 428 listing the

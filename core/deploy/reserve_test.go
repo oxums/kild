@@ -3,7 +3,7 @@ package deploy
 import (
 	"testing"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Right-sizing hears out-of-memory kills through the killed log line: both of

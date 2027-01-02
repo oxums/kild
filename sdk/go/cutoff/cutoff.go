@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // variable is what a command and the processes it starts are found by.

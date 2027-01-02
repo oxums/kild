@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/telemetry"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/telemetry"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // A deployment staged before it goes live (an upload waiting for approval)

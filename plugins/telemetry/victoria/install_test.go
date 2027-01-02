@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/helpers"
 )
 
 func sumOf(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

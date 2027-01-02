@@ -30,13 +30,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
-	"github.com/lu2000luk/kild/plugins/builder/dockerfile"
-	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/oxums/kild/plugins/builder/dockerfile"
+	"github.com/oxums/kild/plugins/builder/internal/bk"
+	"github.com/oxums/kild/plugins/hostreq"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 const ID = "b/nixpacks"

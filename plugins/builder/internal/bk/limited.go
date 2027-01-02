@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // Builds with limits (builder.limits.*, D393). BuildKit cannot hold a build to

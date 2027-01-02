@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/netip"
 
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
-	"github.com/lu2000luk/kild/plugins/container/vmnet"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
+	"github.com/oxums/kild/plugins/container/vmnet"
 )
 
 // The VM's network. The network component made a namespace with an interface,

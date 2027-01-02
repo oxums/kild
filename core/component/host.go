@@ -33,12 +33,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/slowhost"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/slowhost"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
+	"github.com/oxums/kild/sdk/go/schema"
 )
 
 // Options configure a Host.

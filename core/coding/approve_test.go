@@ -16,13 +16,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
-	aifake "github.com/lu2000luk/kild/plugins/ai/fake"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/gen/kild/ai/v1/aiv1connect"
+	aifake "github.com/oxums/kild/plugins/ai/fake"
 )
 
 // judge plays the model that decides about hosts. What the agent asks goes to the model of talk, as before.

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/telemetry/query"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/telemetry/query"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // Rows are listed events.

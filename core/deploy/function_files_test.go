@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // TestFunctionFilesReachTheBuilder (D361, edge cases 1 and 10): 5 MB of a

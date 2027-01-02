@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/sshgw"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/sshgw"
+	"github.com/oxums/kild/core/store"
 )
 
 func TestNarrowScopes(t *testing.T) {

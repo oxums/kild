@@ -19,7 +19,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/plugins/internal/forge"
+	"github.com/oxums/kild/plugins/internal/forge"
 )
 
 // API is one forge's REST API: forge.Client for JSON calls (what/why/fix

@@ -2,8 +2,8 @@
 package main
 
 import (
-	"github.com/lu2000luk/kild/plugins/function/oci"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/plugins/function/oci"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 func main() { sdk.Main(oci.New) }

@@ -31,16 +31,16 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/flags"
-	"github.com/lu2000luk/kild/core/projdb"
-	"github.com/lu2000luk/kild/core/queue"
-	"github.com/lu2000luk/kild/core/store"
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
-	"github.com/lu2000luk/kild/gen/kild/queue/v1/queuev1connect"
-	"github.com/lu2000luk/kild/plugins/queue/builtin"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/flags"
+	"github.com/oxums/kild/core/projdb"
+	"github.com/oxums/kild/core/queue"
+	"github.com/oxums/kild/core/store"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
+	"github.com/oxums/kild/gen/kild/queue/v1/queuev1connect"
+	"github.com/oxums/kild/plugins/queue/builtin"
 )
 
 var group = config.GroupOf("Queues")

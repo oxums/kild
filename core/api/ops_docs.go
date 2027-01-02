@@ -12,9 +12,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/config"
-	docsearch "github.com/lu2000luk/kild/core/docs"
-	"github.com/lu2000luk/kild/site"
+	"github.com/oxums/kild/core/config"
+	docsearch "github.com/oxums/kild/core/docs"
+	"github.com/oxums/kild/site"
 )
 
 var (

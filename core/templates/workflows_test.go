@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/templates"
+	"github.com/oxums/kild/core/templates"
 )
 
 // TestWorkflowsTemplate: the starter of workflows turns them on and mounts today's SDK. Its copy is

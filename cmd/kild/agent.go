@@ -19,21 +19,21 @@ import (
 	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/agent"
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/initsys"
-	"github.com/lu2000luk/kild/core/slowhost"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/container/container"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/agent"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/initsys"
+	"github.com/oxums/kild/core/slowhost"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/container/container"
+	sdk "github.com/oxums/kild/sdk/go"
 
 	// Host-side components the agent runs (agent.HostSide).
-	_ "github.com/lu2000luk/kild/plugins/volume/btrfs"
-	_ "github.com/lu2000luk/kild/plugins/volume/dir"
-	_ "github.com/lu2000luk/kild/plugins/volume/image"
-	_ "github.com/lu2000luk/kild/plugins/volume/zfs"
+	_ "github.com/oxums/kild/plugins/volume/btrfs"
+	_ "github.com/oxums/kild/plugins/volume/dir"
+	_ "github.com/oxums/kild/plugins/volume/image"
+	_ "github.com/oxums/kild/plugins/volume/zfs"
 )
 
 // agentConfig is /etc/kild/agent.yaml (optional) plus KILD_* env.

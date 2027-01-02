@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/nodes/link"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // The way in through the dashboard's own address (D425). The API hands every

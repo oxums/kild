@@ -32,7 +32,7 @@ rustup target add wasm32-wasip2   # once
 sh pack.sh wasm                   # writes hello-egress-0.1.0-wasm.kpkg
 ```
 
-One file for every system, which Kild runs in a sandbox: it sees no files, and reaches only the hosts you list in `manifest.yaml` under `permissions`. This component keeps its paths in memory then, so they are gone after a restart until Kild asks for them again. More in the [SDK's README](https://github.com/lu2000luk/kild/blob/master/sdk/rust/README.md#as-webassembly).
+One file for every system, which Kild runs in a sandbox: it sees no files, and reaches only the hosts you list in `manifest.yaml` under `permissions`. This component keeps its paths in memory then, so they are gone after a restart until Kild asks for them again. More in the [SDK's README](https://github.com/oxums/kild/blob/master/sdk/rust/README.md#as-webassembly).
 
 ## Change it
 
@@ -40,4 +40,4 @@ One file for every system, which Kild runs in a sandbox: it sees no files, and r
 - Settings: `Config` and `instance_schema` in `src/main.rs`. Kild makes the form out of the schema.
 - A new version: `version` in `Cargo.toml`.
 
-What an error means: [troubleshooting](https://github.com/lu2000luk/kild/blob/master/site/src/content/docs/guides/write-a-component.mdx#troubleshooting). Everything else is in the [SDK's README](https://github.com/lu2000luk/kild/blob/master/sdk/rust/README.md).
+What an error means: [troubleshooting](https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/write-a-component.mdx#troubleshooting). Everything else is in the [SDK's README](https://github.com/oxums/kild/blob/master/sdk/rust/README.md).

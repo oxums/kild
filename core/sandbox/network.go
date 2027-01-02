@@ -10,11 +10,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/egress/allow"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/egress/allow"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // netInstance is the network component instance: the default one, or the only enabled one.

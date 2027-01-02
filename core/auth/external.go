@@ -3,8 +3,8 @@ package auth
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // Entry points for sign-in paths outside this package: invites (core/teams)

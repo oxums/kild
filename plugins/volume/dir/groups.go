@@ -24,7 +24,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 
 // GroupMeta is <root>/.groups/<id>.json.

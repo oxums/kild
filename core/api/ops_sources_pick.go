@@ -12,10 +12,10 @@ import (
 	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/plugins/source/github"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/plugins/source/github"
 )
 
 // The repository and branch pickers over every source (D469): GitHub's list

@@ -39,7 +39,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lu2000luk/kild/core/router"
+	"github.com/oxums/kild/core/router"
 )
 
 // Key names one target: a deployment's port in one protocol ("http", "tcp").

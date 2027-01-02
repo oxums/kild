@@ -3,7 +3,7 @@ package vars
 import (
 	"encoding/json"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // testDoc: API (DATABASE_URL → DB), Worker, DB (postgres image), a shared variable.

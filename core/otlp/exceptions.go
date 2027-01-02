@@ -7,8 +7,8 @@ import (
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 
-	"github.com/lu2000luk/kild/core/telemetry"
-	"github.com/lu2000luk/kild/core/tracectx"
+	"github.com/oxums/kild/core/telemetry"
+	"github.com/oxums/kild/core/tracectx"
 )
 
 // Exception is an error an SDK recorded, whole: before MaxValueLen cuts its

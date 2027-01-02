@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // presets/README.md as a table, over every preset. KILD_TEST_PRESETS says how the functions run:

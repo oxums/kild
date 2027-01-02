@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Every tunable of notifications. After changing this file run

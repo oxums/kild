@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/lu2000luk/kild/core/component"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/core/component"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
 )
 
 // fakeAgent stands in for *agent.Client: one container backend, reconfigurable.

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	lost "github.com/lu2000luk/kild/core/keep"
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/config"
+	lost "github.com/oxums/kild/core/keep"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // kept is a source and how many recordings of it stay.

@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/plugins/telemetry/fake"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/plugins/telemetry/fake"
+	"github.com/oxums/kild/test/conformance"
 )
 
 var fast = json.RawMessage(`{"tickMillis":20,"syntheticLogsPerMinute":600}`)

@@ -11,8 +11,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/tokens"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/tokens"
 )
 
 // CLI browser sign-in: RFC 8628 device authorization (core/tokens/device.go, D178).

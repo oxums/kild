@@ -17,9 +17,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/doctor"
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/doctor"
+	"github.com/oxums/kild/core/helpers"
 )
 
 func init() {

@@ -18,9 +18,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/tokens"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/tokens"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 // This file is every question this server asks another instance. The address was typed by a person

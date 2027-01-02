@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/notify"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/notify"
 )
 
 // WebhookEventType is one webhook event type a subscription can name.

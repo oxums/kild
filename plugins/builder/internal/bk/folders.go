@@ -27,9 +27,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/layers"
-	"github.com/lu2000luk/kild/core/toolcache/folders"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/layers"
+	"github.com/oxums/kild/core/toolcache/folders"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 //go:embed all:foldersbin

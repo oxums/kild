@@ -24,7 +24,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/core/telemetry/cgroup"
 )
 
 const testParent = "/kild-memory-test"

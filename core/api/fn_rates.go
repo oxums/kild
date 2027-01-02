@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/functions"
+	"github.com/oxums/kild/core/functions"
 )
 
 // fnRates turns functions' running counts (functions.Count) into per-second

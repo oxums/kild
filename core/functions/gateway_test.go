@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/oxums/kild/core/deploy"
 )
 
 // TestGateway: the gateway runs a function only for its own domains (any

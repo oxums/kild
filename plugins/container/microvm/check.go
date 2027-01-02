@@ -9,9 +9,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/volume/image"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/volume/image"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Whether this machine can run VMs. Everything is asked before the component

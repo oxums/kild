@@ -7,7 +7,7 @@ import (
 	"errors"
 	"runtime"
 
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 func thisHost() host {

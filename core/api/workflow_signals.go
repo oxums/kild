@@ -11,12 +11,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/telemetry"
-	"github.com/lu2000luk/kild/core/telemetry/ql"
-	"github.com/lu2000luk/kild/core/telemetry/query"
-	"github.com/lu2000luk/kild/core/workflows"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
-	"github.com/lu2000luk/kild/gen/kild/telemetry/v1/telemetryv1connect"
+	"github.com/oxums/kild/core/telemetry"
+	"github.com/oxums/kild/core/telemetry/ql"
+	"github.com/oxums/kild/core/telemetry/query"
+	"github.com/oxums/kild/core/workflows"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/gen/kild/telemetry/v1/telemetryv1connect"
 )
 
 // What workflows leave in the telemetry: the spans of a run's trace (D490), and the records and metrics that

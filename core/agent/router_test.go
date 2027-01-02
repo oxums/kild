@@ -17,11 +17,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
-	"github.com/lu2000luk/kild/plugins/ingress/caddy"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/gen/kild/ingress/v1/ingressv1connect"
+	"github.com/oxums/kild/plugins/ingress/caddy"
 )
 
 // node is an agent on a machine whose component host is real and runs the

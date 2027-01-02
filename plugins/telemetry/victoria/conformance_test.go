@@ -6,9 +6,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/plugins/telemetry/victoria"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/plugins/telemetry/victoria"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // TestConformance runs the telemetry suite against real Victoria stores. It

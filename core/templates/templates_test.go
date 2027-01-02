@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/templates"
-	bundled "github.com/lu2000luk/kild/templates"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/templates"
+	bundled "github.com/oxums/kild/templates"
 )
 
 func lookup(m map[string]string) func(string) (string, bool) {

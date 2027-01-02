@@ -18,9 +18,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
 )
 
 // backdate is how long before now certificates start, so a small clock

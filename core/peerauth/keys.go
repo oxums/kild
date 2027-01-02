@@ -12,11 +12,11 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/sso"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/sso"
+	"github.com/oxums/kild/core/store"
 )
 
 // What this instance signs with: ES256 and one key at a time. A new one is published

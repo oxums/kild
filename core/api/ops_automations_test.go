@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
-	_ "github.com/lu2000luk/kild/plugins/ai/fake"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/webhooks/outbound"
+	_ "github.com/oxums/kild/plugins/ai/fake"
 )
 
 type automationView struct {

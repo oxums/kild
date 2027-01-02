@@ -18,9 +18,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/core/emulation"
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/core/emulation"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/telemetry/cgroup"
 )
 
 // Here is this machine.

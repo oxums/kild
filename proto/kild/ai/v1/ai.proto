@@ -15,7 +15,7 @@ syntax = "proto3";
 
 package kild.ai.v1;
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/ai/v1;aiv1";
+option go_package = "github.com/oxums/kild/gen/kild/ai/v1;aiv1";
 
 service AIService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);

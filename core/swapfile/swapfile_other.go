@@ -5,7 +5,7 @@ package swapfile
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/hostmem"
+	"github.com/oxums/kild/core/hostmem"
 )
 
 // Here is this machine, where only Linux takes swap files.

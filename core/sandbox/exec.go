@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/terminal"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/terminal"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // SandboxExec runs one command (E2B commands.run).

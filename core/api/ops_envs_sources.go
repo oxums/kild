@@ -7,12 +7,12 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/functions"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/functions"
 )
 
 // repoGate enforces sources.github.share wherever a service's repository is

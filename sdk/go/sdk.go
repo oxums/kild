@@ -23,8 +23,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // ComponentContract is the component.v1 version this SDK speaks.

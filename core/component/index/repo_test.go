@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	indexrepo "github.com/lu2000luk/kild/index"
+	"github.com/oxums/kild/core/component"
+	indexrepo "github.com/oxums/kild/index"
 )
 
 // folder is an index repository on disk: the one in index/ with files added.

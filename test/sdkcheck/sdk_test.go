@@ -20,13 +20,13 @@ import (
 	"connectrpc.com/connect"
 	"connectrpc.com/grpchealth"
 
-	"github.com/lu2000luk/kild/core/component"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	"github.com/oxums/kild/core/component"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	egressv1 "github.com/oxums/kild/gen/kild/egress/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/schema"
 )
 
 // Behaviours 1 to 3, and 5: when it refuses to start, and the one line it prints when it does.

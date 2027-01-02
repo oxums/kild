@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/ingress/cf/cftest"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/ingress/cf/cftest"
 )
 
 func dnsFreeCfg(api, router, wildcard, extra string) json.RawMessage {

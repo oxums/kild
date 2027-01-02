@@ -13,13 +13,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/agent"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/sandbox"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
-	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/core/agent"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/sandbox"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
+	"github.com/oxums/kild/gen/kild/agent/v1/agentv1connect"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
 )
 
 // A machine with a server on it does not hand itself to another Kild; a node may join again.

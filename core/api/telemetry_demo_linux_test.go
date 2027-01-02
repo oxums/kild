@@ -21,13 +21,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/telemetry"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	_ "github.com/lu2000luk/kild/plugins/telemetry/victoria"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/telemetry"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	_ "github.com/oxums/kild/plugins/telemetry/victoria"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // The observability demo (OXU-637): a real process in a real cgroup, behind a

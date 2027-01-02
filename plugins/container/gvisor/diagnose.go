@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 // Why a workload did not start (D139). runsc discards its own logs unless it

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/emulation"
+	"github.com/oxums/kild/core/emulation"
 )
 
 // Builds for another processor (D391). BuildKit starts each step with the

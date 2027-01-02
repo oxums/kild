@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/pitr"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/pitr"
 )
 
 // Facts are what a running database says of itself before it becomes a group.

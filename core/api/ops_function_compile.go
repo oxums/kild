@@ -24,10 +24,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/functions"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/functions"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // FunctionCompile is what to compile; all of it is optional.

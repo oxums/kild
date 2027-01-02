@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/buildhost"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/buildhost"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 func (r *rig) place(name string) BuildPlace {

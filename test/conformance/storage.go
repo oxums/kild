@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
-	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
+	"github.com/oxums/kild/gen/kild/storage/v1/storagev1connect"
 )
 
 // Storage scenarios follow the edge cases ceph/s3-tests covers for the

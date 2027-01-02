@@ -13,9 +13,9 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"github.com/lu2000luk/kild/core/filebrowser"
-	"github.com/lu2000luk/kild/core/terminal"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
+	"github.com/oxums/kild/core/filebrowser"
+	"github.com/oxums/kild/core/terminal"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
 )
 
 // sftpFS serves SFTP (and so scp, which uses SFTP since OpenSSH 9) from a

@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/oxums/kild/core/sandbox"
 )
 
 // TestBadImageKeepsAWayIn: an image that does not start must not take the shell

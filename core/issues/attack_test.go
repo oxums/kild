@@ -17,8 +17,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/lu2000luk/kild/core/issues/envelope"
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/issues/envelope"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // TestAttackTwins: the goroutine that counts what SDKs sent also reads the log lines of every project. It compares each

@@ -12,8 +12,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/builder/internal/artifact"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/plugins/builder/internal/artifact"
 )
 
 // Detect reads the newest successful CI runs of the branch, proposes the job

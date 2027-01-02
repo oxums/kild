@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/workflows"
+	"github.com/oxums/kild/core/workflows"
 )
 
 // TestWorkflowMaskMissesNothing: an app may write a secret anywhere, also into the name of a step. What is

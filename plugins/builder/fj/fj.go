@@ -22,10 +22,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/builder/internal/cibuild"
-	"github.com/lu2000luk/kild/plugins/internal/forge"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/plugins/builder/internal/cibuild"
+	"github.com/oxums/kild/plugins/internal/forge"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "b/fj"

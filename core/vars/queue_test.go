@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // TestQueueKindValues: a queue's QUEUE_URL and tokens resolve through a

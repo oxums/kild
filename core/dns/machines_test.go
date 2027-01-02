@@ -11,10 +11,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	"github.com/lu2000luk/kild/plugins/dns/fake"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
+	"github.com/oxums/kild/plugins/dns/fake"
 )
 
 // TestNeverRemoveLastAddress (edge 14).

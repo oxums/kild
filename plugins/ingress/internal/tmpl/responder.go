@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	rules "github.com/oxums/kild/core/router"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // The decision service (D97). Routes with rules or maintenance ask it first,

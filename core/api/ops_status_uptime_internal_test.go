@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/statuspage"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/statuspage"
 )
 
 // TestUptimeRecorder: samples count the time between them per state, a

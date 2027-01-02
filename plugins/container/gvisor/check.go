@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 // The boot check (D143). A sandbox that dies while it boots only shows as

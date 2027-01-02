@@ -30,8 +30,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Config is a runner instance's config (its JSON Schema lives with each runner).

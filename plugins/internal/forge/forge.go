@@ -21,9 +21,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/sdk/go/schema"
 )
 
 // CommentMarker finds Kild's own PR/MR comment again. Changing it orphans existing comments.

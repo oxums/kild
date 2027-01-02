@@ -7,17 +7,17 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dr"
-	"github.com/lu2000luk/kild/core/inspector"
-	"github.com/lu2000luk/kild/core/keep"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/pgha"
-	"github.com/lu2000luk/kild/core/pitr"
-	"github.com/lu2000luk/kild/core/static"
-	"github.com/lu2000luk/kild/core/timetravel"
-	"github.com/lu2000luk/kild/core/update"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dr"
+	"github.com/oxums/kild/core/inspector"
+	"github.com/oxums/kild/core/keep"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/pgha"
+	"github.com/oxums/kild/core/pitr"
+	"github.com/oxums/kild/core/static"
+	"github.com/oxums/kild/core/timetravel"
+	"github.com/oxums/kild/core/update"
 )
 
 // settingDeletes says what giving key another value at ref deletes: a lower

@@ -18,8 +18,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
-	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
+	"github.com/oxums/kild/gen/kild/storage/v1/storagev1connect"
 )
 
 // Defaults for bucket destinations; the server overrides them from settings.

@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // gateway is the way of one build to the server, for its source and its image:

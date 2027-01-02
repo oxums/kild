@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/fneditor"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/fneditor"
 )
 
 // TestServeEditorWebview: the same-origin webview host (D144).

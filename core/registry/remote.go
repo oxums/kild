@@ -14,7 +14,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // remoteUpstream is the registry an image reference lives on.

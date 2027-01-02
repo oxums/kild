@@ -32,10 +32,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/sdk/go/fnstream"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/sdk/go/fnstream"
 )
 
 func (r *compRunner) GetStreamEndpoint(context.Context, *connect.Request[functionv1.GetStreamEndpointRequest]) (*connect.Response[functionv1.GetStreamEndpointResponse], error) {

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/helpers"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // Code names a failure. Stable: the API, the CLI and the dashboard match on it.

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/lu2000luk/kild/core/superuser"
-	"github.com/lu2000luk/kild/core/templates"
+	"github.com/oxums/kild/core/superuser"
+	"github.com/oxums/kild/core/templates"
 )
 
 // TestSuperuserBlocks (D77): x-kild.superuser is checked when the template

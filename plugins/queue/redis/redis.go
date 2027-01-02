@@ -35,11 +35,11 @@ import (
 	"connectrpc.com/connect"
 	goredis "github.com/redis/go-redis/v9"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
-	"github.com/lu2000luk/kild/gen/kild/queue/v1/queuev1connect"
-	"github.com/lu2000luk/kild/plugins/queue/builtin"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
+	"github.com/oxums/kild/gen/kild/queue/v1/queuev1connect"
+	"github.com/oxums/kild/plugins/queue/builtin"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "q/redis"

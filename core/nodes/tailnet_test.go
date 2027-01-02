@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	"github.com/lu2000luk/kild/core/tailscale"
-	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/nodes/nodetest"
+	"github.com/oxums/kild/core/tailscale"
+	"github.com/oxums/kild/core/tailscale/tailscaletest"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // Nodes over Tailscale (D463), with a stand-in for this server's own Tailscale. What a

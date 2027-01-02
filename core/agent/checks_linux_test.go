@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/fixes"
+	"github.com/oxums/kild/core/fixes"
 )
 
 // A check that needs no root has none, though the agent does: no user, no group and no right of root's.

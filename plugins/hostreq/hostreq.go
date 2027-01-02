@@ -10,7 +10,7 @@
 // list fedora in ID_LIKE) and Ubuntu ones before Debian ones (ID_LIKE=debian).
 package hostreq
 
-import "github.com/lu2000luk/kild/sdk/go/require"
+import "github.com/oxums/kild/sdk/go/require"
 
 var (
 	linux  = []string{"linux"}

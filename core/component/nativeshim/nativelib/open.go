@@ -15,8 +15,8 @@ import (
 
 	"github.com/ebitengine/purego"
 
-	"github.com/lu2000luk/kild/core/component/nativeshim"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/component/nativeshim"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // ABIVersion is the C ABI this shim speaks.

@@ -16,9 +16,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/component/nativeshim/nativetest"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/component/nativeshim/nativetest"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
 )
 
 // P3 components (docs/28, components agent; D99, D100): a package dropped in
@@ -108,7 +108,7 @@ func goBuild(t *testing.T, pkg string) []byte {
 
 func TestComponentDropInPackage(t *testing.T) {
 	c := item(t, "components.drop-in")
-	bin := goBuild(t, "github.com/lu2000luk/kild/core/component/testdata/e-hello")
+	bin := goBuild(t, "github.com/oxums/kild/core/component/testdata/e-hello")
 	helloBin := map[bool]string{true: "bin/e-hello.exe", false: "bin/e-hello"}[runtime.GOOS == "windows"] // Windows runs programs by extension
 	m := component.PackageManifest{ID: "e/hello", Kind: "egress", Version: "1.0.0", Publisher: "Parity", Contracts: map[string]string{"egress": "1"}}
 	m.Run.Mode = component.ModeProcess

@@ -3,8 +3,8 @@ package functions
 import (
 	"io"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/plugins/function/wasm/presets"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/plugins/function/wasm/presets"
 )
 
 // Inspect reads a component that is not a function's yet (an import, D367)

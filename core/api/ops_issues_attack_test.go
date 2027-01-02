@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // TestAttackWithoutKey: the number of a service is in its pages and never changes. Whoever has no key that works takes

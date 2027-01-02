@@ -10,11 +10,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
-	"github.com/lu2000luk/kild/plugins/network/fake"
+	"github.com/oxums/kild/core/component"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/gen/kild/network/v1/networkv1connect"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/plugins/network/fake"
 )
 
 // The server's registry gets one login of ours, for that host alone, and other people's files are left alone.

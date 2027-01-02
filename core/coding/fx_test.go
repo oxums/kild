@@ -26,11 +26,11 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/coding/fxlink"
-	"github.com/lu2000luk/kild/core/store"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	aifake "github.com/lu2000luk/kild/plugins/ai/fake"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/coding/fxlink"
+	"github.com/oxums/kild/core/store"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	aifake "github.com/oxums/kild/plugins/ai/fake"
 )
 
 // fxBench is a coding service whose sandboxes run their commands here, with fx where its installer puts it.

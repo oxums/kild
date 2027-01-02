@@ -20,13 +20,13 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/component/wasmhost"
-	"github.com/lu2000luk/kild/core/helpers"
-	"github.com/lu2000luk/kild/plugins/egress/direct"
-	"github.com/lu2000luk/kild/plugins/function/internal/isolate"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/component/wasmhost"
+	"github.com/oxums/kild/core/helpers"
+	"github.com/oxums/kild/plugins/egress/direct"
+	"github.com/oxums/kild/plugins/function/internal/isolate"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Runner is component.Options.Wasm for this server.

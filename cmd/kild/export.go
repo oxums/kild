@@ -36,12 +36,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/dr"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/dr"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store/sqlite"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // drCLI turns a dr.Error into the CLI's what/why/fix error.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/netx"
+	"github.com/oxums/kild/core/netx"
 )
 
 func ask(proto string, port int) (Ask, []byte) {

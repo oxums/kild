@@ -2,7 +2,7 @@
 
 package conformance
 
-import "github.com/lu2000luk/kild/core/component"
+import "github.com/oxums/kild/core/component"
 
 // The slim CLI (D175) links no plugin: it has neither the container suite, which prepares volumes with
 // their drivers, nor the program that runs WebAssembly.

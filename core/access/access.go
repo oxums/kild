@@ -13,17 +13,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/previews"
-	"github.com/lu2000luk/kild/core/router/edge"
-	"github.com/lu2000luk/kild/core/router/gate"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/share"
-	"github.com/lu2000luk/kild/core/store"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/previews"
+	"github.com/oxums/kild/core/router/edge"
+	"github.com/oxums/kild/core/router/gate"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/share"
+	"github.com/oxums/kild/core/store"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Record kinds.

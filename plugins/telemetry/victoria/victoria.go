@@ -31,13 +31,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/helpers"
-	"github.com/lu2000luk/kild/core/slowhost"
-	"github.com/lu2000luk/kild/core/telemetry/query"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
-	"github.com/lu2000luk/kild/gen/kild/telemetry/v1/telemetryv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/helpers"
+	"github.com/oxums/kild/core/slowhost"
+	"github.com/oxums/kild/core/telemetry/query"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/gen/kild/telemetry/v1/telemetryv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "o/victoria"

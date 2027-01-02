@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // Which volume has which data. A run puts a new volume in the place of another,

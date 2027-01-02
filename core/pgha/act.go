@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/store"
 )
 
 // Request is what a person asks for.

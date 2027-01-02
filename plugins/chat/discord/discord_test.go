@@ -21,11 +21,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
-	"github.com/lu2000luk/kild/gen/kild/chat/v1/chatv1connect"
-	"github.com/lu2000luk/kild/plugins/chat/discord"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	chatv1 "github.com/oxums/kild/gen/kild/chat/v1"
+	"github.com/oxums/kild/gen/kild/chat/v1/chatv1connect"
+	"github.com/oxums/kild/plugins/chat/discord"
+	"github.com/oxums/kild/test/conformance"
 )
 
 const (

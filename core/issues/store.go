@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // File is the projdb file of a project's errors: nothing of them is in the

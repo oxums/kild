@@ -22,7 +22,7 @@ import (
 
 	"github.com/dustin/go-humanize"
 
-	"github.com/lu2000luk/kild/core/gpu"
+	"github.com/oxums/kild/core/gpu"
 )
 
 // Server is the server's own machine among the nodes (core/nodes.ServerID).

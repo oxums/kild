@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // ResourceChange is one resource that a plan adds, changes or removes, by key.

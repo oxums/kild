@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/store"
 )
 
 // Broken is a channel the bot could not post in (record chat.broken).

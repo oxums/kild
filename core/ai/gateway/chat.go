@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lu2000luk/kild/core/ai"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/core/ai"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // The wire format: a Chat Completions request read into Kild's own messages,

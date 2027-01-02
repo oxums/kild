@@ -30,7 +30,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // Stage is how far along the feature behind a flag is.

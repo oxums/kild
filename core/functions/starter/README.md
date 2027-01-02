@@ -71,8 +71,8 @@ Deploy (⌘S) checks the code, bundles it and switches every trigger to the new 
 
 ## Learn more
 
-- Functions: https://github.com/lu2000luk/kild/blob/master/docs/10-functions-sandboxes-ai.md
-- Tracing and logs in functions: https://github.com/lu2000luk/kild/blob/master/site/src/content/docs/guides/function-tracing.mdx
+- Functions: https://github.com/oxums/kild/blob/master/docs/10-functions-sandboxes-ai.md
+- Tracing and logs in functions: https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/function-tracing.mdx
 <!-- isolate -->
-- WebSockets in functions: https://github.com/lu2000luk/kild/blob/master/site/src/content/docs/guides/function-websockets.mdx
+- WebSockets in functions: https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/function-websockets.mdx
 <!-- /isolate -->

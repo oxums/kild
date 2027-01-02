@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
 )
 
 // negotiate picks, for the component contract and the component's kind

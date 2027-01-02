@@ -8,8 +8,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/certs"
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/certs"
+	"github.com/oxums/kild/core/config"
 )
 
 var setDomainCheckTimeout = config.NewDuration("net.domains.check_timeout", 5*time.Second,

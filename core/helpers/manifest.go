@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // manifestJSON pins every helper by sha256. Each entry's checksum_source says

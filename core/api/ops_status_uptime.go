@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/statuspage"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/statuspage"
+	"github.com/oxums/kild/core/store"
 )
 
 // Uptime history of the public status page (D188). The server samples the

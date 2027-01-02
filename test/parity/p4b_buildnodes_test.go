@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/buildhost"
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/buildhost"
+	"github.com/oxums/kild/core/nodes/nodetest"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // P4b emulation (docs/36, D391) through the public API. This Kild has no agent, so nothing can be turned

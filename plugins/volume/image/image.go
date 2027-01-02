@@ -45,14 +45,14 @@ import (
 
 	"connectrpc.com/connect"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
-	"github.com/lu2000luk/kild/plugins/volume/cow"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/gen/kild/volume/v1/volumev1connect"
+	"github.com/oxums/kild/plugins/volume/cow"
+	"github.com/oxums/kild/plugins/volume/dir"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 const (

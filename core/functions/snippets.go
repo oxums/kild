@@ -14,8 +14,8 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/lu2000luk/kild/core/dataapi"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/dataapi"
+	"github.com/oxums/kild/core/domain"
 )
 
 // DataAPIURL is the data API's address inside a function: KILD_API, and kild.api in wasi:config.

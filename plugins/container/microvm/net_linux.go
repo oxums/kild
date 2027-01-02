@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/plugins/container/vmnet"
+	"github.com/oxums/kild/plugins/container/vmnet"
 )
 
 var (

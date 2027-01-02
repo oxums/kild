@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // AutomationSpec is one automation of the project (D354). It belongs to the

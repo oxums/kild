@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 )
 
 func TestChownTree(t *testing.T) {

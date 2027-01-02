@@ -27,7 +27,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lu2000luk/kild/core/hostmem"
+	"github.com/oxums/kild/core/hostmem"
 )
 
 // Why there is no swap file, it is not on, or it could not be taken away.

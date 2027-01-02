@@ -25,11 +25,11 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
-	"github.com/lu2000luk/kild/gen/kild/chat/v1/chatv1connect"
-	"github.com/lu2000luk/kild/plugins/chat/internal/kit"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	chatv1 "github.com/oxums/kild/gen/kild/chat/v1"
+	"github.com/oxums/kild/gen/kild/chat/v1/chatv1connect"
+	"github.com/oxums/kild/plugins/chat/internal/kit"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 const ID = "chat/fake"

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/store"
 )
 
 // The four steps a rehearsal and an upgrade have in common. The only

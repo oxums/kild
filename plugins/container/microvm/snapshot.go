@@ -19,8 +19,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/container/container"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/container/container"
 )
 
 // Snapshots (D359). A VM's memory, devices and disk are written to a folder,

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/dr"
+	"github.com/oxums/kild/core/dr"
 )
 
 func TestInstanceExportsThroughAPI(t *testing.T) {

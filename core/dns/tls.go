@@ -5,8 +5,8 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/config"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // tlsEntry: a host whose certificate comes through DNS-01 at a provider.

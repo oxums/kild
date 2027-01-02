@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // File is the projdb file analytics keeps per project.

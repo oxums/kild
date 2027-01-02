@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
 )
 
 // local calls a handler in this process, so that who reads the events of a

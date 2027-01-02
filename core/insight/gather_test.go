@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // metricStore answers as the real one does, from samples: one series per metric and replica.

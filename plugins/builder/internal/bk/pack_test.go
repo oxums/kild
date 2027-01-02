@@ -17,9 +17,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // A clone arrives on another machine as it was: its links too, also those that

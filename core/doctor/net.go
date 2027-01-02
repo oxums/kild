@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // Checks for the network components (net/bridge, n/caddy), from docs/06

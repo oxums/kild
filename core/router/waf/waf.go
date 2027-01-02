@@ -18,8 +18,8 @@ import (
 	"github.com/corazawaf/coraza/v3"
 	"github.com/corazawaf/coraza/v3/types"
 
-	"github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/gate"
+	"github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/router/gate"
 )
 
 func init() { gate.RegisterCheck(gate.WAFCheck, gate.OrderWAF, newCheck) }

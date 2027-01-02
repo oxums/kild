@@ -32,9 +32,9 @@ import (
 	utilexec "k8s.io/client-go/util/exec"
 	"k8s.io/utils/ptr"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/sdk/go/cutoff"
-	"github.com/lu2000luk/kild/sdk/go/portfwd"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/sdk/go/cutoff"
+	"github.com/oxums/kild/sdk/go/portfwd"
 )
 
 const (

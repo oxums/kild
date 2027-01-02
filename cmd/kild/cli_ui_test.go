@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/doctor"
+	"github.com/oxums/kild/core/doctor"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/cli/*.golden")

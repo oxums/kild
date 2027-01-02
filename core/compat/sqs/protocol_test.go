@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/compat"
-	"github.com/lu2000luk/kild/core/compat/internal/compattest"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/compat"
+	"github.com/oxums/kild/core/compat/internal/compattest"
+	"github.com/oxums/kild/core/domain"
 )
 
 // The wire fixtures here follow, for the JSON protocol,

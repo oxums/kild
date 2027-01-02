@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/plugins/dns/hetzner"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/plugins/dns/hetzner"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // emulator stands in for the Hetzner Cloud API's zones and RRSets with the

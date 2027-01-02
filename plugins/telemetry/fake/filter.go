@@ -1,6 +1,6 @@
 package fake
 
-import "github.com/lu2000luk/kild/core/telemetry/query"
+import "github.com/oxums/kild/core/telemetry/query"
 
 // The Kild filter syntax lives in core/telemetry/query, shared with o/victoria.
 type (

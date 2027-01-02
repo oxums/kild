@@ -23,15 +23,15 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/store"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
-	_ "github.com/lu2000luk/kild/plugins/function/fake"
-	"github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/store"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/gen/kild/function/v1/functionv1connect"
+	_ "github.com/oxums/kild/plugins/function/fake"
+	"github.com/oxums/kild/sdk/go"
 )
 
 type partsRunner struct {

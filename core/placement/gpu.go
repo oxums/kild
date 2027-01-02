@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/gpu"
+	"github.com/oxums/kild/core/gpu"
 )
 
 // GPUs in a decision (D381). A card goes to one service, so what counts is not

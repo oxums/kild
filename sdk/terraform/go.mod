@@ -1,4 +1,4 @@
-module github.com/lu2000luk/kild/sdk/terraform
+module github.com/oxums/kild/sdk/terraform
 
 go 1.26.0
 

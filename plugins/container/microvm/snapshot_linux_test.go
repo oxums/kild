@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/container/container"
-	"github.com/lu2000luk/kild/plugins/volume/cow"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/container/container"
+	"github.com/oxums/kild/plugins/volume/cow"
 )
 
 // TestSaveGivenUp: Firecracker cannot be told to stop writing. Until it is done,

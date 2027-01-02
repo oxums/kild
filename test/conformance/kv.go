@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	kvv1 "github.com/lu2000luk/kild/gen/kild/kv/v1"
-	"github.com/lu2000luk/kild/gen/kild/kv/v1/kvv1connect"
+	kvv1 "github.com/oxums/kild/gen/kild/kv/v1"
+	"github.com/oxums/kild/gen/kild/kv/v1/kvv1connect"
 )
 
 // The kv suite (D207, D271): a store keeps versioned keys with expiry,

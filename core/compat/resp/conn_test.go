@@ -15,11 +15,11 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/lu2000luk/kild/core/compat"
-	"github.com/lu2000luk/kild/core/compat/internal/compattest"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/kvs"
-	"github.com/lu2000luk/kild/core/netx"
+	"github.com/oxums/kild/core/compat"
+	"github.com/oxums/kild/core/compat/internal/compattest"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/kvs"
+	"github.com/oxums/kild/core/netx"
 )
 
 // TestSignIn is case 2: HELLO before and with AUTH, and every AUTH form.

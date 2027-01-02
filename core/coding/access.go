@@ -16,16 +16,16 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/doctor"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/egress/allow"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/sandbox"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/doctor"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/egress/allow"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/sandbox"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/webhooks/outbound"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // A limited sandbox asks for a host (D386). A command that failed at a host

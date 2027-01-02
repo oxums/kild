@@ -16,7 +16,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/oxums/kild/core/secrets"
 )
 
 // The backup object format (version 1). Self-contained: an object plus the

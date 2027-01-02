@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/store"
 )
 
 // Window is a stretch of time in which every moment can be restored.

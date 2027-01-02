@@ -16,12 +16,12 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/gate"
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/router/gate"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // fakeCap is a Cap server: "good-*" tokens pass once, anything else is not

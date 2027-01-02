@@ -17,7 +17,7 @@ import (
 	"fmt"
 	"strings"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // wildcardRecordText is the record the admin creates, in one line to copy.

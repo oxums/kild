@@ -14,7 +14,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
 )
 
 // savedGuest answers as kild-init around a snapshot and keeps what it was told.

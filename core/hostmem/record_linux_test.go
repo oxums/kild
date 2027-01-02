@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/core/telemetry/cgroup"
 )
 
 // part is one service of a scenario: a program and how the policy sees it.

@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
+	"github.com/oxums/kild/core/tailscale/tailscaletest"
 )
 
 func main() {

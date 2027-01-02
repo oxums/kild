@@ -11,7 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // A core_stream route (a TCP address, Kild's own host; D325) keeps its open

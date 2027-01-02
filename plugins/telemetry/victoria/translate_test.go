@@ -3,7 +3,7 @@ package victoria
 import (
 	"testing"
 
-	"github.com/lu2000luk/kild/core/telemetry/query"
+	"github.com/oxums/kild/core/telemetry/query"
 )
 
 func TestLogsQLGrammar(t *testing.T) {

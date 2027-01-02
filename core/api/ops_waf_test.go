@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // The firewall's API (D217): every route answers, config.waf is checked

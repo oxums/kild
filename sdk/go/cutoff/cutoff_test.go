@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // caller is the other side of an Exec: what it sends, and how it ends.

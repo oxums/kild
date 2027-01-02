@@ -12,10 +12,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // fixture makes a bare repository with one commit on main and a work tree to push from.

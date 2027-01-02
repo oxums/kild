@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	"github.com/lu2000luk/kild/core/tailscale"
-	"github.com/lu2000luk/kild/core/tailscale/tailscaletest"
-	_ "github.com/lu2000luk/kild/plugins/container/fake" // what the second machine runs
-	_ "github.com/lu2000luk/kild/plugins/network/fake"
-	_ "github.com/lu2000luk/kild/plugins/volume/fake"
+	"github.com/oxums/kild/core/nodes/nodetest"
+	"github.com/oxums/kild/core/tailscale"
+	"github.com/oxums/kild/core/tailscale/tailscaletest"
+	_ "github.com/oxums/kild/plugins/container/fake" // what the second machine runs
+	_ "github.com/oxums/kild/plugins/network/fake"
+	_ "github.com/oxums/kild/plugins/volume/fake"
 )
 
 // P4 nodes (docs/33, D350) through the public API: a machine joins with the

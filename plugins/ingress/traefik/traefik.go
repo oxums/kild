@@ -16,11 +16,11 @@ import (
 	"text/template"
 	"time"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/ingress/internal/tmpl"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	rules "github.com/oxums/kild/core/router"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/ingress/internal/tmpl"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "n/traefik"

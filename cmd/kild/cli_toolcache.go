@@ -16,9 +16,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/toolcache"
-	"github.com/lu2000luk/kild/core/toolcache/cacheprog"
-	"github.com/lu2000luk/kild/core/toolcache/folders"
+	"github.com/oxums/kild/core/toolcache"
+	"github.com/oxums/kild/core/toolcache/cacheprog"
+	"github.com/oxums/kild/core/toolcache/folders"
 )
 
 type toolCacheView struct {

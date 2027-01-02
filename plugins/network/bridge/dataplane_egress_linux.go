@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/network/internal/mesh"
 	"golang.org/x/sys/unix"
 )
 

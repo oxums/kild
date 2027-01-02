@@ -34,8 +34,8 @@ import (
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/dustin/go-humanize"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/volume/dir"
 )
 
 const (

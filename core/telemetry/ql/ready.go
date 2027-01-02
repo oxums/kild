@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/telemetry/query"
+	"github.com/oxums/kild/core/telemetry/query"
 )
 
 // Ready is a query that has a name (D491): failed_workflows by workflow. It stands where a source does, and takes

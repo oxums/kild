@@ -19,14 +19,14 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
-	"github.com/lu2000luk/kild/gen/kild/chat/v1/chatv1connect"
-	"github.com/lu2000luk/kild/plugins/chat/fake"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	chatv1 "github.com/oxums/kild/gen/kild/chat/v1"
+	"github.com/oxums/kild/gen/kild/chat/v1/chatv1connect"
+	"github.com/oxums/kild/plugins/chat/fake"
 )
 
 // The edge cases of docs/30-p3b-build.md, chat. The platform is chat/fake

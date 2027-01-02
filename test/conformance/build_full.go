@@ -3,8 +3,8 @@
 package conformance
 
 import (
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/plugins/function/fwasm"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/plugins/function/fwasm"
 )
 
 const onlyFull = ""

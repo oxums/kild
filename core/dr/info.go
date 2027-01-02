@@ -7,7 +7,7 @@ import (
 
 	sqlitelib "modernc.org/sqlite/lib"
 
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // StoreInfo describes the system database (Settings › Backups).

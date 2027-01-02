@@ -7,11 +7,11 @@ import (
 	"maps"
 	"strconv"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/vars"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/vars"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // File mounts (D24, docs/17 "File mounts"): each deployment freezes its

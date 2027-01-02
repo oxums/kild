@@ -29,13 +29,13 @@ import (
 	"time"
 	_ "time/tzdata" // IANA timezones on hosts without zoneinfo (Windows, distroless)
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/gen/kild/storage/v1/storagev1connect"
 )
 
 // Job kinds.

@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 // NotificationChannel types.
@@ -49,23 +49,23 @@ var ErrInvalid = store.ErrInvalid
 // NotificationChannel is where notifications go (record "notify.channel"). The view
 // never carries the URL or the signing secret in clear.
 type NotificationChannel struct {
-	ID             string   `json:"id"`
-	Scope          string   `json:"scope" enum:"user,project"`
-	ScopeID        string   `json:"scopeId"`
-	Name           string   `json:"name"`
-	Type           string   `json:"type" enum:"email,slack,discord,webhook,inapp,chat"`
-	Enabled        bool     `json:"enabled"`
+	ID      string `json:"id"`
+	Scope   string `json:"scope" enum:"user,project"`
+	ScopeID string `json:"scopeId"`
+	Name    string `json:"name"`
+	Type    string `json:"type" enum:"email,slack,discord,webhook,inapp,chat"`
+	Enabled bool   `json:"enabled"`
 	// Chat (D259): the bot of a chat/* instance posting in one channel.
-	ChatInstance    string `json:"chatInstance,omitempty" doc:"Chat: the chat/* component instance whose bot posts."`
-	ChatChannel     string `json:"chatChannel,omitempty" doc:"Chat: the platform's channel id (Discord channel id, Slack C… id)."`
-	ChatChannelName string `json:"chatChannelName,omitempty" doc:"Chat: the channel's name, for people."`
-	ChatDeployments bool   `json:"chatDeployments,omitempty" doc:"Chat: each deployment is one message edited in place from start to end, with Approve, Reject, Roll back and View logs (deployment.* notifications are then not posted again)."`
-	Emails         []string `json:"emails,omitempty" doc:"Email: recipients. Empty on a personal channel: your own address."`
-	URL            string   `json:"url,omitempty" doc:"Slack, Discord, webhook: the address, masked (it works as a password)."`
-	Events         []string `json:"events" doc:"Event patterns: *, alert.*, deployment.failed."`
-	MinSeverity    Severity `json:"minSeverity" enum:"info,warning,critical"`
-	ProjectIDs     []string `json:"projectIds,omitempty" doc:"Personal channels: only these projects (empty: every project you can read, and instance notices)."`
-	EnvironmentIDs []string `json:"environmentIds,omitempty" doc:"Only these environments (empty: all)."`
+	ChatInstance    string   `json:"chatInstance,omitempty" doc:"Chat: the chat/* component instance whose bot posts."`
+	ChatChannel     string   `json:"chatChannel,omitempty" doc:"Chat: the platform's channel id (Discord channel id, Slack C… id)."`
+	ChatChannelName string   `json:"chatChannelName,omitempty" doc:"Chat: the channel's name, for people."`
+	ChatDeployments bool     `json:"chatDeployments,omitempty" doc:"Chat: each deployment is one message edited in place from start to end, with Approve, Reject, Roll back and View logs (deployment.* notifications are then not posted again)."`
+	Emails          []string `json:"emails,omitempty" doc:"Email: recipients. Empty on a personal channel: your own address."`
+	URL             string   `json:"url,omitempty" doc:"Slack, Discord, webhook: the address, masked (it works as a password)."`
+	Events          []string `json:"events" doc:"Event patterns: *, alert.*, deployment.failed."`
+	MinSeverity     Severity `json:"minSeverity" enum:"info,warning,critical"`
+	ProjectIDs      []string `json:"projectIds,omitempty" doc:"Personal channels: only these projects (empty: every project you can read, and instance notices)."`
+	EnvironmentIDs  []string `json:"environmentIds,omitempty" doc:"Only these environments (empty: all)."`
 	// Health, updated after every delivery.
 	LastSuccessAt *time.Time `json:"lastSuccessAt,omitempty"`
 	LastErrorAt   *time.Time `json:"lastErrorAt,omitempty"`

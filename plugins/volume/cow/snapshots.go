@@ -14,8 +14,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/plugins/volume/dir"
 )
 
 // snapDir holds snapshot records (and, for some backends, snapshot data).

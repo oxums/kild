@@ -14,12 +14,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
-	"github.com/lu2000luk/kild/gen/kild/node/v1/nodev1connect"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/nodes/nodetest"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/gen/kild/node/v1/nodev1connect"
 )
 
 // TCP or HTTP (D426, D429): what a new command uses, what TCP needs behind a

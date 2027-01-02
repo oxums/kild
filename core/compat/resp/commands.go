@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/compat"
+	"github.com/oxums/kild/core/compat"
 )
 
 // command is one supported Redis command.

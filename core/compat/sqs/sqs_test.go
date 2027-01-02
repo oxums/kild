@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/compat/internal/compattest"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/queues"
+	"github.com/oxums/kild/core/compat/internal/compattest"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/queues"
 )
 
 func (r *rig) polling() int { r.s.mu.Lock(); defer r.s.mu.Unlock(); return len(r.s.polls) }

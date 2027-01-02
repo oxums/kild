@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/hostmem"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/core/hostmem"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
 )
 
 // TestMemoryThereAndBack: nothing gets lost between a node and the server.

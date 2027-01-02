@@ -28,9 +28,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/superuser"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/superuser"
+	"github.com/oxums/kild/core/vars"
 )
 
 // What to do with a value that is (or looks) secret.

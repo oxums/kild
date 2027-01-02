@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"testing"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/plugins/ingress/internal/tmpl"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/plugins/ingress/internal/tmpl"
 )
 
 // longText is a page or a pattern of core/router, which may change by itself.

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/store"
 )
 
 // memRecords is an in-memory Records that pages like the store (by id).

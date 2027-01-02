@@ -28,13 +28,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // TestMain lets the test binary be the builder's own process, which on a real

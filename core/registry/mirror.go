@@ -47,7 +47,7 @@ import (
 
 	"github.com/distribution/reference"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // defaultUpstreams are the public registries mirrored out of the box.

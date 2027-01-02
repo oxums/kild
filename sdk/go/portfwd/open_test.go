@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
 )
 
 type never struct{}

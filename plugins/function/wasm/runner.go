@@ -20,8 +20,8 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/plugins/function/internal/manifest"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/plugins/function/internal/manifest"
 )
 
 const (

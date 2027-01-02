@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/tailscale"
 )
 
 // at are the hosts the node port is open at.

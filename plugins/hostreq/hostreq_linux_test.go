@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // asRoot runs the command Kild shows on Debian and returns what it would have done

@@ -12,7 +12,7 @@ import (
 
 	"github.com/minio/minio-go/v7"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
 )
 
 // test backs "Test connection": reach the endpoint, then write, read and

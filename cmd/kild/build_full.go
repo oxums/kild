@@ -6,9 +6,9 @@ package main
 // is its client-only twin, built with -tags usercli.
 
 import (
-	"github.com/lu2000luk/kild/core/agent"
-	"github.com/lu2000luk/kild/core/component/index"
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/agent"
+	"github.com/oxums/kild/core/component/index"
+	"github.com/oxums/kild/core/config"
 )
 
 // slimBuild: this binary has no server code (mode detection rule 2, cli_mode.go).

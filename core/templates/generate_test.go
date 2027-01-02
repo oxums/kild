@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/templates"
+	"github.com/oxums/kild/core/templates"
 )
 
 // TestGenerate (D81): x-kild.generate makes values that agree with each

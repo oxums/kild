@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/monitors/checks"
+	"github.com/oxums/kild/core/monitors/checks"
 )
 
 // TokenHeader carries the probe token (not Authorization: the API reads

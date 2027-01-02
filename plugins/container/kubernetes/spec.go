@@ -22,11 +22,11 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	"github.com/lu2000luk/kild/core/image"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
+	"github.com/oxums/kild/core/gpu"
+	"github.com/oxums/kild/core/image"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/volume/dir"
 )
 
 const (

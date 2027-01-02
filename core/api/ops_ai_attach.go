@@ -15,10 +15,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/assistant"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/assistant"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/config"
 )
 
 // AssistantAttachments is the caller's attachments.

@@ -38,12 +38,12 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/filebrowser"
-	"github.com/lu2000luk/kild/core/netx"
-	"github.com/lu2000luk/kild/core/terminal"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/filebrowser"
+	"github.com/oxums/kild/core/netx"
+	"github.com/oxums/kild/core/terminal"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 var (

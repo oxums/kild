@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 // ---- a small world: a server, an index in a folder, a publisher ----
@@ -189,7 +189,7 @@ func program(t *testing.T, broken bool) []byte {
 		if broken {
 			args = append(args, "-ldflags", "-X main.broken=1")
 		}
-		if msg, err := exec.Command("go", append(args, "github.com/lu2000luk/kild/core/component/testdata/e-hello")...).CombinedOutput(); err != nil {
+		if msg, err := exec.Command("go", append(args, "github.com/oxums/kild/core/component/testdata/e-hello")...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("%w: %s", err, msg)
 		}
 		return os.ReadFile(out)

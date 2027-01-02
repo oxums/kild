@@ -8,10 +8,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	volumev1 "github.com/oxums/kild/gen/kild/volume/v1"
 
 	"connectrpc.com/connect"
 )

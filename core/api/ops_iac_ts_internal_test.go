@@ -3,8 +3,8 @@ package api
 import (
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/iac/ts"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/iac/ts"
 )
 
 // Edge case 17 of docs/33 "iacts": every keyword of every settings schema has

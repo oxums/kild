@@ -8,8 +8,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Tunables.

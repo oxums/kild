@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/lu2000luk/kild/core/component/nativeshim/nativelib"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/component/nativeshim/nativelib"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 func main() {

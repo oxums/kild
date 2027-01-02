@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/component/index"
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/component/index"
+	"github.com/oxums/kild/core/config"
 )
 
 // The component index over the API (D362): who may use it, what an empty official index says, and a
@@ -51,7 +51,7 @@ func TestComponentIndexAPI(t *testing.T) {
 		t.Skip("builds a binary")
 	}
 	exe := filepath.Join(t.TempDir(), "e-hello.exe")
-	if msg, err := exec.Command("go", "build", "-o", exe, "github.com/lu2000luk/kild/core/component/testdata/e-hello").CombinedOutput(); err != nil {
+	if msg, err := exec.Command("go", "build", "-o", exe, "github.com/oxums/kild/core/component/testdata/e-hello").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, msg)
 	}
 	bin, err0 := os.ReadFile(exe)

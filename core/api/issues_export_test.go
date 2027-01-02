@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/lu2000luk/kild/core/functions"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/oxums/kild/core/functions"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/telemetry"
 )
 
 // PrintLog puts lines in a service's log: what the app printed, or Kild's own words about it.

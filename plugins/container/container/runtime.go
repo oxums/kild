@@ -23,9 +23,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/lu2000luk/kild/core/image"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/oxums/kild/core/image"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {

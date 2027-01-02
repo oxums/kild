@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/certs"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/store"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
+	"github.com/oxums/kild/core/certs"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/store"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
 )
 
 // DomainStatus is one domain's DNS, as the domain row and kild dns show it.

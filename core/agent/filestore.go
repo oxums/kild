@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/lu2000luk/kild/core/component"
+	"github.com/oxums/kild/core/component"
 )
 
 // fileStore persists host-side component instances in one JSON file (0600:

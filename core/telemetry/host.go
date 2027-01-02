@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/core/telemetry/cgroup"
 )
 
 // HostCounters is one reading of the machine the server runs on (Linux

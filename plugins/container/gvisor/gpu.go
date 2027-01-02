@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/gpu"
+	"github.com/oxums/kild/plugins/hostreq"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // GPUs (D381). gVisor's kernel takes the calls to NVIDIA's driver, checks them

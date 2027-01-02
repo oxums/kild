@@ -16,7 +16,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/dustin/go-humanize"
 
-	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
+	storagev1 "github.com/oxums/kild/gen/kild/storage/v1"
 )
 
 const isoMillis = "2006-01-02T15:04:05.000Z"

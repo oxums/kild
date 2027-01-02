@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Engines Kild knows how to dump and restore. Commands run inside the

@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/plugins/builder/internal/bk"
 )
 
 // BaseRefs lists the images a Dockerfile's stages start FROM, for base image

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/secrets"
 )
 
 var setTestSecret = config.NewString("test.sqlite.secret", "", config.IsSecret(), config.In(config.ScopeProject))

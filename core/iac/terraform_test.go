@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // The file is also read by the provider's tests (sdk/terraform), which check

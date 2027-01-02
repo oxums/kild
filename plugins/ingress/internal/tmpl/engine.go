@@ -31,17 +31,17 @@ import (
 
 	"connectrpc.com/connect"
 
-	rules "github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/gate"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
-	"github.com/lu2000luk/kild/plugins/ingress/internal/base"
-	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
-	"github.com/lu2000luk/kild/plugins/internal/reclaim"
-	"github.com/lu2000luk/kild/plugins/internal/state"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	rules "github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/router/gate"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/gen/kild/ingress/v1/ingressv1connect"
+	"github.com/oxums/kild/plugins/ingress/internal/base"
+	"github.com/oxums/kild/plugins/ingress/internal/split"
+	"github.com/oxums/kild/plugins/internal/reclaim"
+	"github.com/oxums/kild/plugins/internal/state"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // Flavor is one router.

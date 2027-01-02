@@ -25,13 +25,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/nodes/link"
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
-	fakecontainer "github.com/lu2000luk/kild/plugins/container/fake"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/nodes/link"
+	"github.com/oxums/kild/core/nodes/nodetest"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
+	fakecontainer "github.com/oxums/kild/plugins/container/fake"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // The same agent and server where only a reverse proxy leads to the server, as

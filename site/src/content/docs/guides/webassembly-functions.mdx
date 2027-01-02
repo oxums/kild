@@ -309,7 +309,7 @@ What to know about the token:
 
 ### SQL
 
-Off until an admin turns on `dataapi.sql.enabled`: it lets functions change data in your databases, so read [what it opens](https://github.com/lu2000luk/kild/blob/master/docs/34-function-services-security.md) first. It works with Postgres, MySQL and MariaDB.
+Off until an admin turns on `dataapi.sql.enabled`: it lets functions change data in your databases, so read [what it opens](https://github.com/oxums/kild/blob/master/docs/34-function-services-security.md) first. It works with Postgres, MySQL and MariaDB.
 
 ```http
 POST /v1/data/sql/main
@@ -407,11 +407,11 @@ They reach the component in one of two ways. The chips beside the runner in the 
 
 ### As typed calls
 
-Kild has a small WIT package of its own, [`kild:function`](https://github.com/lu2000luk/kild/blob/master/wit/kild-function/kild-function.wit). A component that exports its `schedule` or `queue` interface next to HTTP gets those as plain function calls. Put the file into your project and add the generator:
+Kild has a small WIT package of its own, [`kild:function`](https://github.com/oxums/kild/blob/master/wit/kild-function/kild-function.wit). A component that exports its `schedule` or `queue` interface next to HTTP gets those as plain function calls. Put the file into your project and add the generator:
 
 ```sh
 mkdir -p wit && curl -fsSLo wit/kild-function.wit \
-  https://raw.githubusercontent.com/lu2000luk/kild/master/wit/kild-function/kild-function.wit
+  https://raw.githubusercontent.com/oxums/kild/master/wit/kild-function/kild-function.wit
 cargo add wit-bindgen@0.57
 ```
 

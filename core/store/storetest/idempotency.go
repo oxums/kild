@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/store"
 )
 
 func testIdempotencyKeys(t *testing.T, s store.Store) {

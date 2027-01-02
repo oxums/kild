@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/store/sqlite"
 )
 
 // OpenSQLite opens a fresh SQLite store in a temp dir.

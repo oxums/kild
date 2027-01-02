@@ -36,7 +36,7 @@
 package storagev1
 
 import (
-	v1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	v1 "github.com/oxums/kild/gen/kild/component/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -3315,7 +3315,7 @@ const file_kild_storage_v1_storage_proto_rawDesc = "" +
 	"\x17CompleteMultipartUpload\x12/.kild.storage.v1.CompleteMultipartUploadRequest\x1a0.kild.storage.v1.CompleteMultipartUploadResponse\x12s\n" +
 	"\x14AbortMultipartUpload\x12,.kild.storage.v1.AbortMultipartUploadRequest\x1a-.kild.storage.v1.AbortMultipartUploadResponse\x12R\n" +
 	"\tListParts\x12!.kild.storage.v1.ListPartsRequest\x1a\".kild.storage.v1.ListPartsResponse\x12s\n" +
-	"\x14ListMultipartUploads\x12,.kild.storage.v1.ListMultipartUploadsRequest\x1a-.kild.storage.v1.ListMultipartUploadsResponseB9Z7github.com/lu2000luk/kild/gen/kild/storage/v1;storagev1b\x06proto3"
+	"\x14ListMultipartUploads\x12,.kild.storage.v1.ListMultipartUploadsRequest\x1a-.kild.storage.v1.ListMultipartUploadsResponseB9Z7github.com/oxums/kild/gen/kild/storage/v1;storagev1b\x06proto3"
 
 var (
 	file_kild_storage_v1_storage_proto_rawDescOnce sync.Once

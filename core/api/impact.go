@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Change impact (D74): what applying a staged change needs before it takes

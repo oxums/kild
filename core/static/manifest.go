@@ -19,7 +19,7 @@ import (
 
 	"github.com/dustin/go-humanize"
 
-	"github.com/lu2000luk/kild/core/static/rules"
+	"github.com/oxums/kild/core/static/rules"
 )
 
 // Warning is a problem found in a deployment's files (rules.Warning).

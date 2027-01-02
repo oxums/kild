@@ -35,7 +35,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 const (

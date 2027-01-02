@@ -14,7 +14,7 @@
 package networkv1
 
 import (
-	v1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	v1 "github.com/oxums/kild/gen/kild/component/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -3988,7 +3988,7 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\vSetServices\x12#.kild.network.v1.SetServicesRequest\x1a$.kild.network.v1.SetServicesResponse\x12[\n" +
 	"\fSetHostPaths\x12$.kild.network.v1.SetHostPathsRequest\x1a%.kild.network.v1.SetHostPathsResponse\x12L\n" +
 	"\aSetMesh\x12\x1f.kild.network.v1.SetMeshRequest\x1a .kild.network.v1.SetMeshResponse\x12a\n" +
-	"\x0eSetRemoteNames\x12&.kild.network.v1.SetRemoteNamesRequest\x1a'.kild.network.v1.SetRemoteNamesResponseB9Z7github.com/lu2000luk/kild/gen/kild/network/v1;networkv1b\x06proto3"
+	"\x0eSetRemoteNames\x12&.kild.network.v1.SetRemoteNamesRequest\x1a'.kild.network.v1.SetRemoteNamesResponseB9Z7github.com/oxums/kild/gen/kild/network/v1;networkv1b\x06proto3"
 
 var (
 	file_kild_network_v1_network_proto_rawDescOnce sync.Once

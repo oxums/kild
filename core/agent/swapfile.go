@@ -9,9 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/swapfile"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/swapfile"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
 )
 
 // The swap file (D475): made, kept on and taken away here, because that takes

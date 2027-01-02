@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // The settings of an environment after it went back. All of this is pure: what

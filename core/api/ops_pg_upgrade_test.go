@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/backup"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/pgupgrade"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/backup"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/pgupgrade"
+	"github.com/oxums/kild/core/store"
 )
 
 // The server's part of a Postgres upgrade (D364) on the real deploy engine:

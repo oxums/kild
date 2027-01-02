@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/netx"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/netx"
 )
 
 func login(user, password string) []string {

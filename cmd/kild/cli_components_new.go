@@ -16,12 +16,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	pythonsdk "github.com/lu2000luk/kild/sdk/python"
-	rustsdk "github.com/lu2000luk/kild/sdk/rust"
+	pythonsdk "github.com/oxums/kild/sdk/python"
+	rustsdk "github.com/oxums/kild/sdk/rust"
 )
 
 const (
-	sdkRepo   = "https://github.com/lu2000luk/kild"
+	sdkRepo   = "https://github.com/oxums/kild"
 	helloName = "hello-egress" // the name to replace in the projects
 )
 

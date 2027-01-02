@@ -3,8 +3,8 @@ package deploy
 import (
 	"slices"
 
-	"github.com/lu2000luk/kild/core/domain"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/domain"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // A public TCP port can be closed while its number stays the service's: the

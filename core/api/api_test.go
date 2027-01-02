@@ -22,25 +22,25 @@ import (
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/component/index"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/events"
-	"github.com/lu2000luk/kild/core/jobs"
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/component/index"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/events"
+	"github.com/oxums/kild/core/jobs"
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store/sqlite"
+	livev1 "github.com/oxums/kild/gen/kild/live/v1"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	_ "github.com/lu2000luk/kild/plugins/buildcache/fake"
-	_ "github.com/lu2000luk/kild/plugins/builder/fake"
-	_ "github.com/lu2000luk/kild/plugins/container/fake" // c/fake for the component tests
-	_ "github.com/lu2000luk/kild/plugins/ingress/fake"
-	_ "github.com/lu2000luk/kild/plugins/network/fake"
-	_ "github.com/lu2000luk/kild/plugins/source/fake"
-	_ "github.com/lu2000luk/kild/plugins/volume/fake"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	_ "github.com/oxums/kild/plugins/buildcache/fake"
+	_ "github.com/oxums/kild/plugins/builder/fake"
+	_ "github.com/oxums/kild/plugins/container/fake" // c/fake for the component tests
+	_ "github.com/oxums/kild/plugins/ingress/fake"
+	_ "github.com/oxums/kild/plugins/network/fake"
+	_ "github.com/oxums/kild/plugins/source/fake"
+	_ "github.com/oxums/kild/plugins/volume/fake"
 )
 
 type harness struct {

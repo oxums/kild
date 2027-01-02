@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // ensureConnect brings up a network's tunnel interface idempotently and

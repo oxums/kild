@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	"github.com/oxums/kild/core/nodes/nodetest"
 )
 
 // P4 mesh (docs/33, D353) through the public API: the private network between

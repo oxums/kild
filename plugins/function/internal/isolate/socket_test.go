@@ -13,7 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // fakeIsolate stands in for a runtime process on loopback: /chat accepts

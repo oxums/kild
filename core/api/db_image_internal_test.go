@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/pgupgrade"
-	"github.com/lu2000luk/kild/core/templates"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/pgupgrade"
+	"github.com/oxums/kild/core/templates"
 )
 
 func dbRes(name, image string, vs map[string]string) *domain.Resource {

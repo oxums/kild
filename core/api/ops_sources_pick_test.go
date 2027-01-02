@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/domain"
 )
 
 // The pickers list what somebody may use in the project, and a coding task follows the same setting.

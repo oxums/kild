@@ -18,8 +18,8 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/egress/allow"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/core/egress/allow"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
 )
 
 // Egress (D89, docs/06-networking.md "Egress"): the core decides the policy,

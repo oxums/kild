@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/telemetry/ql"
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/oxums/kild/core/telemetry/ql"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // clock is a settable now.

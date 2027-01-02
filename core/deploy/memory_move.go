@@ -9,9 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/hostmem"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/hostmem"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // The memory of a service that is paused while it sleeps (pauseWhenSleeping, frozen.go) goes

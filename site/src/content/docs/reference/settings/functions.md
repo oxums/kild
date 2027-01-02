@@ -123,7 +123,7 @@ How long the first-use download and unpacking may take.
 
 **VS Code for the Web download** · _advanced_
 
-Where Kild downloads the browser build of VS Code OSS (MIT) on first use: an https:// URL, or file:///path/to/build.tar.gz for servers without internet. A .tar.gz with the build under functions.editor.vscode.root. Kild's own builds of microsoft/vscode release tags (ES modules, VS Code 1.94 and later) come from the vscode-web workflow: https://github.com/lu2000luk/kild/releases/download/vscode-web-&lt;tag>/vscode-web-&lt;tag>.tar.gz with root vscode-web. Changing it downloads again.
+Where Kild downloads the browser build of VS Code OSS (MIT) on first use: an https:// URL, or file:///path/to/build.tar.gz for servers without internet. A .tar.gz with the build under functions.editor.vscode.root. Kild's own builds of microsoft/vscode release tags (ES modules, VS Code 1.94 and later) come from the vscode-web workflow: https://github.com/oxums/kild/releases/download/vscode-web-&lt;tag>/vscode-web-&lt;tag>.tar.gz with root vscode-web. Changing it downloads again.
 
 | | |
 |---|---|

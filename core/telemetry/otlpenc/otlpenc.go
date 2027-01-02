@@ -18,7 +18,7 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 
-	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	telemetryv1 "github.com/oxums/kild/gen/kild/telemetry/v1"
 )
 
 // LabelAttr prefixes Kild's labels among resource attributes.

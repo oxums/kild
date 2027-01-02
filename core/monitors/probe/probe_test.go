@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/monitors/checks"
+	"github.com/oxums/kild/core/monitors/checks"
 )
 
 type instance struct {

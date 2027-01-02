@@ -5,7 +5,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/lu2000luk/kild/plugins/egress/direct"
+	"github.com/oxums/kild/plugins/egress/direct"
 )
 
 // The firewall is one nftables table of the inet family, owned by this

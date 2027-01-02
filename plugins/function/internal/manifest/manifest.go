@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // Diag collects diagnostics by JSON pointer.

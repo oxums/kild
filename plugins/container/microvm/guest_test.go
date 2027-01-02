@@ -21,9 +21,9 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
-	"github.com/lu2000luk/kild/plugins/container/container"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	guestv1 "github.com/oxums/kild/gen/kild/guest/v1"
+	"github.com/oxums/kild/plugins/container/container"
 )
 
 // peer is a guest's end of one connection.

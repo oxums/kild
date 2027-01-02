@@ -38,10 +38,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/issues"
-	"github.com/lu2000luk/kild/core/issues/envelope"
-	"github.com/lu2000luk/kild/core/tcphttp"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/issues"
+	"github.com/oxums/kild/core/issues/envelope"
+	"github.com/oxums/kild/core/tcphttp"
 )
 
 var reIssueIngest = regexp.MustCompile(`^/api/([^/]+)/(envelope|store)/?$`)

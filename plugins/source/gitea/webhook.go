@@ -12,7 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
 )
 
 const zeroSHA = "0000000000000000000000000000000000000000"

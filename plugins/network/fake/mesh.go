@@ -11,9 +11,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
-	"github.com/lu2000luk/kild/sdk/go/sim"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	"github.com/oxums/kild/plugins/network/internal/mesh"
+	"github.com/oxums/kild/sdk/go/sim"
 )
 
 // meshState is the pretend network between nodes (D353): the same checks and

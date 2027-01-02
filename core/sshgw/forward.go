@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/lu2000luk/kild/core/auth"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/auth"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // ForwardAllowed is forwardAllowed for kild connect's own destinations (D263).

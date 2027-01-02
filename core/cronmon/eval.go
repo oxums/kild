@@ -10,7 +10,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/lu2000luk/kild/core/monitors"
+	"github.com/oxums/kild/core/monitors"
 )
 
 // job is what a monitor expects of the job it watches.

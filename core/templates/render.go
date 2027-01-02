@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/hostmem"
-	"github.com/lu2000luk/kild/core/vars"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/hostmem"
+	"github.com/oxums/kild/core/vars"
 )
 
 // RenderInput is what a render needs besides the template.

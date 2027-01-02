@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // TestFallThrough (D210): a capture rule sends a webhook path to Kild's

@@ -28,9 +28,9 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/emptypb"
 
-	"github.com/lu2000luk/kild/core/gpu"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/gpu"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // nobody is a number no process has, so nothing here is really killed.

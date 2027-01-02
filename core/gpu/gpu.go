@@ -30,8 +30,8 @@ import (
 	"strings"
 	"time"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // MinToolkit is the oldest NVIDIA Container Toolkit whose hooks may run. Up to

@@ -8,9 +8,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
 )
 
 // newLimiter wires builder.limits.* (D393) to who may make cgroups here: this

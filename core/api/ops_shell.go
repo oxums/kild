@@ -9,13 +9,13 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/audit"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/filebrowser"
-	"github.com/lu2000luk/kild/core/sshgw"
-	"github.com/lu2000luk/kild/core/terminal"
+	"github.com/oxums/kild/core/audit"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/filebrowser"
+	"github.com/oxums/kild/core/sshgw"
+	"github.com/oxums/kild/core/terminal"
 )
 
 // accessP2 is the web terminal, the file browser and the SSH gateway's

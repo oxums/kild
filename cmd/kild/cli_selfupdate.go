@@ -27,8 +27,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/helpers"
-	upd "github.com/lu2000luk/kild/core/update"
+	"github.com/oxums/kild/core/helpers"
+	upd "github.com/oxums/kild/core/update"
 )
 
 // installMethodFile sits next to a binary that an install script put there

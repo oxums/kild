@@ -8,16 +8,16 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/quota"
-	"github.com/lu2000luk/kild/core/sso"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/teams"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/quota"
+	"github.com/oxums/kild/core/sso"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/teams"
 )
 
 // Teams: members and roles, instance users, invites, component grants and

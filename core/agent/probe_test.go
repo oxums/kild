@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/portprobe"
-	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
-	"github.com/lu2000luk/kild/gen/kild/node/v1/nodev1connect"
+	"github.com/oxums/kild/core/portprobe"
+	nodev1 "github.com/oxums/kild/gen/kild/node/v1"
+	"github.com/oxums/kild/gen/kild/node/v1/nodev1connect"
 )
 
 // A machine opens a port for a question for as long as the server listens to it,

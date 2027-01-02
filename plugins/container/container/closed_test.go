@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	"github.com/lu2000luk/kild/plugins/volume/dir"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/plugins/volume/dir"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // A volume that moved to another machine, or has not arrived whole, is never

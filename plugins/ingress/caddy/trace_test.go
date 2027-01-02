@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/tracectx"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/tracectx"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 const (

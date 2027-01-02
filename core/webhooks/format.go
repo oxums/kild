@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/notify"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/notify"
 )
 
 // EffectiveFormat resolves auto from the URL: Slack incoming webhooks

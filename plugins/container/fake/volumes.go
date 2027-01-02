@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Volume initialisation (D71, capabilities.volume_init), pretended: the

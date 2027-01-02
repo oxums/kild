@@ -5,8 +5,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/image"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/image"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // Image pull progress per workload (Workload.pull): set by the apply while it

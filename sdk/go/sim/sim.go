@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // Seed turns any string (a handle, a wire) into a noise seed.

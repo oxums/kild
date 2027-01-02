@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/router"
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/oxums/kild/core/router"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // seen is what the router got from a front.

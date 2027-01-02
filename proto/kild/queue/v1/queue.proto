@@ -28,7 +28,7 @@ syntax = "proto3";
 
 package kild.queue.v1;
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/queue/v1;queuev1";
+option go_package = "github.com/oxums/kild/gen/kild/queue/v1;queuev1";
 
 service QueueService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);

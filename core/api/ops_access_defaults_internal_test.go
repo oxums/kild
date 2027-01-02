@@ -6,10 +6,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/access"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/access"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // perRow counts the reads that would come once per row if a list looped.

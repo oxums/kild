@@ -12,9 +12,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/monitors"
-	"github.com/lu2000luk/kild/core/telemetry/ql"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/monitors"
+	"github.com/oxums/kild/core/telemetry/ql"
 )
 
 // defaultPanelKind is how a query is shown when no kind is asked for, as the explorer would.

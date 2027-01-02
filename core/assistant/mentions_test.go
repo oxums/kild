@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/assistant"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/assistant"
 )
 
 // What a message mentions reaches the model as ids in its context block, a name out of an app can't get out of

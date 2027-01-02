@@ -11,10 +11,10 @@ import (
 	"connectrpc.com/connect"
 	containerd "github.com/containerd/containerd/v2/client"
 
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
-	"github.com/lu2000luk/kild/sdk/go/fsroot"
-	"github.com/lu2000luk/kild/sdk/go/portfwd"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
+	"github.com/oxums/kild/sdk/go/fsroot"
+	"github.com/oxums/kild/sdk/go/portfwd"
 )
 
 // The file calls work on /proc/<pid>/root of the workload's main process:

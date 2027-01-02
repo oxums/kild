@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // ListenOff as cluster.listen: the server opens no port for nodes.

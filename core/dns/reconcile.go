@@ -15,11 +15,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/store"
-	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
-	"github.com/lu2000luk/kild/gen/kild/dns/v1/dnsv1connect"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/store"
+	dnsv1 "github.com/oxums/kild/gen/kild/dns/v1"
+	"github.com/oxums/kild/gen/kild/dns/v1/dnsv1connect"
 )
 
 // Managed is record dns.managed: one name Kild looks after in one zone.

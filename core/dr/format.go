@@ -21,7 +21,7 @@ import (
 
 	"golang.org/x/crypto/scrypt"
 
-	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/oxums/kild/core/secrets"
 )
 
 // Magic is the first line of every archive.

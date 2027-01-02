@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/plugins/egress/direct"
-	"github.com/lu2000luk/kild/plugins/function/fwasm"
-	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/oxums/kild/plugins/egress/direct"
+	"github.com/oxums/kild/plugins/function/fwasm"
+	"github.com/oxums/kild/plugins/hostreq"
 )
 
 // ---- the binary ----

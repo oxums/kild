@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // functionRig is a rig with functions; edges is function id → what it calls a resource → its id.

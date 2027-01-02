@@ -16,10 +16,10 @@ import (
 	"connectrpc.com/connect"
 	"connectrpc.com/grpchealth"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
-	"github.com/lu2000luk/kild/gen/kild/component/v1/componentv1connect"
-	"github.com/lu2000luk/kild/sdk/go/require"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
+	"github.com/oxums/kild/gen/kild/component/v1/componentv1connect"
+	"github.com/oxums/kild/sdk/go/require"
+	"github.com/oxums/kild/sdk/go/schema"
 )
 
 // CrashError is returned by Server.Serve when the component crashed on purpose.

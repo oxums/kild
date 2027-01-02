@@ -3,7 +3,7 @@ package api_test
 import (
 	"testing"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // TestPublishingKildAPI (D138): the operations are for admins, list nothing

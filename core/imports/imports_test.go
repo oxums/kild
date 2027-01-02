@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/templates"
-	bundled "github.com/lu2000luk/kild/templates"
+	"github.com/oxums/kild/core/templates"
+	bundled "github.com/oxums/kild/templates"
 )
 
 // render checks the result is a template Kild can load and render.

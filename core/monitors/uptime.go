@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/flags"
-	"github.com/lu2000luk/kild/core/monitors/checks"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/flags"
+	"github.com/oxums/kild/core/monitors/checks"
 )
 
 // Uptime monitors run one check of core/monitors/checks: HTTP, TCP, DNS or a

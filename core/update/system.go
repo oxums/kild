@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // System is everything the updater does to the host, so tests can fake it.

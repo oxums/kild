@@ -26,9 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/config"
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/config"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 var (

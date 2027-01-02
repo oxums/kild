@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	functionv1 "github.com/oxums/kild/gen/kild/function/v1"
 )
 
 // Linux takes no argument over 128 KiB (MAX_ARG_STRLEN), and a RUN line is one

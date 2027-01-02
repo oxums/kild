@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/core/telemetry/cgroup"
 )
 
 // HostMemory is one reading of a machine's memory (Linux: /proc/meminfo, PSI

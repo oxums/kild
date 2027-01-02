@@ -17,8 +17,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // users is how many users a place has, as many as images use.

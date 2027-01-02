@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"strconv"
 
-	"github.com/lu2000luk/kild/core/hostmem"
+	"github.com/oxums/kild/core/hostmem"
 )
 
 // HostMemory is one reading of this host's memory (core/hostmem).

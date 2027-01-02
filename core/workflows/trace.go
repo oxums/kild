@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lu2000luk/kild/core/projdb"
+	"github.com/oxums/kild/core/projdb"
 )
 
 // A run is one trace (D490): a span for the run, under it one for each step, and under that one for each request

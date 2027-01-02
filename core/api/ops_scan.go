@@ -19,18 +19,18 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/autoupdate"
-	"github.com/lu2000luk/kild/core/buildnodes"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/helpers"
-	"github.com/lu2000luk/kild/core/nodes"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/scan"
-	"github.com/lu2000luk/kild/core/store"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/autoupdate"
+	"github.com/oxums/kild/core/buildnodes"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/helpers"
+	"github.com/oxums/kild/core/nodes"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/scan"
+	"github.com/oxums/kild/core/store"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // scanState is the scan service and its tools.

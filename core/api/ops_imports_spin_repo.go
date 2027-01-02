@@ -26,14 +26,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/build"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/registry"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/gitauth"
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/core/build"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/registry"
+	"github.com/oxums/kild/core/webhooks/outbound"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/plugins/gitauth"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // repoReader is one commit of a repository.

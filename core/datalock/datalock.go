@@ -28,7 +28,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/helpers"
 )
 
 // File is the lock's name in the data directory.

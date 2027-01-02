@@ -10,8 +10,8 @@ import (
 
 	"github.com/pressly/goose/v3"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/secrets"
 )
 
 // One SQL engine, three dialects: the Go code in this package is the single

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/toolcache/folders"
+	"github.com/oxums/kild/core/toolcache/folders"
 )
 
 // Each tool as people run it (D470): it installs in an empty home, its folder goes to

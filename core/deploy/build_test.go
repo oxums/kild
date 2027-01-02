@@ -18,17 +18,17 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/component"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
-	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
-	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+	"github.com/oxums/kild/core/component"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	buildcachev1 "github.com/oxums/kild/gen/kild/buildcache/v1"
+	"github.com/oxums/kild/gen/kild/buildcache/v1/buildcachev1connect"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/gen/kild/builder/v1/builderv1connect"
+	sourcev1 "github.com/oxums/kild/gen/kild/source/v1"
 
-	_ "github.com/lu2000luk/kild/plugins/source/upload"
+	_ "github.com/oxums/kild/plugins/source/upload"
 )
 
 func (s *spy) Builder(id string) (builderv1connect.BuilderServiceClient, error) {

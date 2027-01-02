@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/registry"
-	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/registry"
+	containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 )
 
 // CopyCheck is a database whose volumes were cloned from their snapshots.

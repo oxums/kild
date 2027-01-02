@@ -18,11 +18,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/nodes/nodetest"
-	"github.com/lu2000luk/kild/core/store"
-	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	"github.com/oxums/kild/core/api"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/nodes/nodetest"
+	"github.com/oxums/kild/core/store"
+	agentv1 "github.com/oxums/kild/gen/kild/agent/v1"
 )
 
 // The processor of the failure this began with: a program built for AVX2 on a machine from 2012.

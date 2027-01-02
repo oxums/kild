@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/tailscale"
+	"github.com/oxums/kild/core/tailscale"
 )
 
 // Env names the state file a test binary acting as the CLI reads.

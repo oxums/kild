@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
+	"github.com/oxums/kild/core/config"
 )
 
 // deployedService applies a staged service and waits until its deployment is active.

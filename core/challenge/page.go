@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/edge"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/router"
+	"github.com/oxums/kild/core/router/edge"
 )
 
 // pageData is one page of the reserved path.

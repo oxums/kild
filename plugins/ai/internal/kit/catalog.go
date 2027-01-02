@@ -13,8 +13,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
 )
 
 // Model is one model as a provider describes it.

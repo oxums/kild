@@ -9,13 +9,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/autoupdate"
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/registry"
-	scanner "github.com/lu2000luk/kild/core/scan"
-	"github.com/lu2000luk/kild/core/store"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/autoupdate"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/registry"
+	scanner "github.com/oxums/kild/core/scan"
+	"github.com/oxums/kild/core/store"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // A stranger's pull request names the images that its code starts from. This

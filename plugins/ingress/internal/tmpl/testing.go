@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"strings"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/sdk/go/schema"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/sdk/go/schema"
 )
 
 // TestConfig is a config for tests and conformance: Kild writes the files

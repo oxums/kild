@@ -4,7 +4,7 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/lu2000luk/kild/core/router/bots"
+	"github.com/oxums/kild/core/router/bots"
 )
 
 // Preset is one counting-filter bundle (D38). User-agent presets are the

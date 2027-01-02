@@ -18,8 +18,8 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/sys/unix"
 
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // Real packets for the names that a person grants (D386): this machine is a

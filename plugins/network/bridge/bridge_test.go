@@ -15,10 +15,10 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/net/dns/dnsmessage"
 
-	"github.com/lu2000luk/kild/core/component"
-	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
-	"github.com/lu2000luk/kild/test/conformance"
+	"github.com/oxums/kild/core/component"
+	networkv1 "github.com/oxums/kild/gen/kild/network/v1"
+	sdk "github.com/oxums/kild/sdk/go"
+	"github.com/oxums/kild/test/conformance"
 )
 
 // memDP is an in-memory host: it keeps links, namespaces and the last rule

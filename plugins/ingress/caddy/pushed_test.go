@@ -28,8 +28,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 // testCA signs what the server would send to a node.

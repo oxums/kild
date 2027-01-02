@@ -14,8 +14,8 @@ import (
 	"maps"
 	"sync"
 
-	"github.com/lu2000luk/kild/plugins/volume/dir"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/oxums/kild/plugins/volume/dir"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "v/fake"

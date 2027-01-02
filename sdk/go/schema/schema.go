@@ -18,7 +18,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
-	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	componentv1 "github.com/oxums/kild/gen/kild/component/v1"
 )
 
 // Schema is a compiled config schema.

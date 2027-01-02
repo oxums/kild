@@ -1,6 +1,6 @@
 package deploy
 
-import containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+import containerv1 "github.com/oxums/kild/gen/kild/container/v1"
 
 // WorkloadEnv, when set, adds variables to every replica's environment just
 // before it starts (the OTLP receiver's OTEL_* variables, core/api

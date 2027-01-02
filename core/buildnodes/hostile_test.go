@@ -12,8 +12,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/nodes"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/nodes"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // The attacks of docs/36 `buildnodes`, part 3, on this server. What a machine

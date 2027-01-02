@@ -14,21 +14,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/ai"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	_ "github.com/lu2000luk/kild/core/issues" // registers issue.new
-	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/previews"
-	_ "github.com/lu2000luk/kild/core/scan" // registers scan.findings.new
-	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
-	"github.com/lu2000luk/kild/core/store/sqlite"
-	"github.com/lu2000luk/kild/core/webhooks"
-	"github.com/lu2000luk/kild/core/webhooks/outbound"
+	"github.com/oxums/kild/core/ai"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/coding"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	_ "github.com/oxums/kild/core/issues" // registers issue.new
+	"github.com/oxums/kild/core/notify"
+	"github.com/oxums/kild/core/previews"
+	_ "github.com/oxums/kild/core/scan" // registers scan.findings.new
+	"github.com/oxums/kild/core/secrets"
+	"github.com/oxums/kild/core/store"
+	"github.com/oxums/kild/core/store/sqlite"
+	"github.com/oxums/kild/core/webhooks"
+	"github.com/oxums/kild/core/webhooks/outbound"
 )
 
 func must(t *testing.T, err error) {

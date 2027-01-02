@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
+	aiv1 "github.com/oxums/kild/gen/kild/ai/v1"
 )
 
 // LastingOps are the operations that ask a session of the main instance for the password first.

@@ -7,9 +7,9 @@ import (
 	"hash/fnv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/activator"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/activator"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
 )
 
 // Workflows (core/workflows, D380) ask one deployment and no other: the steps

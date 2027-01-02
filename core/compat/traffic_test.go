@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/compat"
-	"github.com/lu2000luk/kild/core/compat/internal/compattest"
+	"github.com/oxums/kild/core/compat"
+	"github.com/oxums/kild/core/compat/internal/compattest"
 )
 
 // TestLogLinesAreCounted: equal requests become one line with a count.

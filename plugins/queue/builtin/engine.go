@@ -47,11 +47,11 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/projdb"
-	queuev1 "github.com/lu2000luk/kild/gen/kild/queue/v1"
-	"github.com/lu2000luk/kild/gen/kild/queue/v1/queuev1connect"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/projdb"
+	queuev1 "github.com/oxums/kild/gen/kild/queue/v1"
+	"github.com/oxums/kild/gen/kild/queue/v1/queuev1connect"
 )
 
 // File is the projdb schema family: a queue lives in "queue_<suffix>.db".

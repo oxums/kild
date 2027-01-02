@@ -1,6 +1,6 @@
 package api
 
-import "github.com/lu2000luk/kild/core/pgha"
+import "github.com/oxums/kild/core/pgha"
 
 // HAHost is what core/pgha works through.
 func (s *Server) HAHost() pgha.Host { return haHost{s} }

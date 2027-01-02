@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/oxums/kild/core/initsys"
 )
 
 // repairUnit takes two lines out of the server's service that an older installer

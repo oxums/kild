@@ -30,9 +30,9 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/monitors"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/monitors"
 )
 
 var (

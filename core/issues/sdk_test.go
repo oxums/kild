@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/issues/envelope"
+	"github.com/oxums/kild/core/issues/envelope"
 )
 
 // sdkEvent is an event as an SDK sends it.

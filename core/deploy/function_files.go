@@ -21,8 +21,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
-	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/oxums/kild/core/domain"
+	builderv1 "github.com/oxums/kild/gen/kild/builder/v1"
 )
 
 // FunctionFilesDir is where a function's files are in the build context of

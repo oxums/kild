@@ -20,13 +20,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/assistant"
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/monitors"
-	"github.com/lu2000luk/kild/core/placement"
-	"github.com/lu2000luk/kild/core/store"
+	"github.com/oxums/kild/core/assistant"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/monitors"
+	"github.com/oxums/kild/core/placement"
+	"github.com/oxums/kild/core/store"
 )
 
 // assistantManage always asks, in every environment.

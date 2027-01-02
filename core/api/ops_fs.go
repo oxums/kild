@@ -16,13 +16,13 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/filebrowser"
-	"github.com/lu2000luk/kild/core/terminal"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/authz"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/filebrowser"
+	"github.com/oxums/kild/core/terminal"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
 )
 
 // FileEntry is one file or directory.

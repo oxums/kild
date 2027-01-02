@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/deploy"
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/deploy"
+	"github.com/oxums/kild/core/domain"
 )
 
 // An older version that is kept for its runs: kild workflows lists it, and what only it has. A service's deployments

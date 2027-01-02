@@ -8,10 +8,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
-	kvv1 "github.com/lu2000luk/kild/gen/kild/kv/v1"
-	"github.com/lu2000luk/kild/plugins/kv/builtin"
+	"github.com/oxums/kild/core/domain"
+	"github.com/oxums/kild/core/store"
+	kvv1 "github.com/oxums/kild/gen/kild/kv/v1"
+	"github.com/oxums/kild/plugins/kv/builtin"
 )
 
 // What going back in time (core/timetravel) needs: a store's keys as a second

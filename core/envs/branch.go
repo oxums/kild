@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/domain"
+	"github.com/oxums/kild/core/domain"
 )
 
 // Database branching (docs/17 "Database branching"): a new environment's

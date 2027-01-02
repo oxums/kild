@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 
-	"github.com/lu2000luk/kild/core/telemetry/ql"
+	"github.com/oxums/kild/core/telemetry/ql"
 )
 
 // SetQueryBackend replaces the telemetry store queries run on (tests in

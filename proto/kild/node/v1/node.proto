@@ -38,7 +38,7 @@ syntax = "proto3";
 
 package kild.node.v1;
 
-option go_package = "github.com/lu2000luk/kild/gen/kild/node/v1;nodev1";
+option go_package = "github.com/oxums/kild/gen/kild/node/v1;nodev1";
 
 service NodeService {
   // Trade a join token and a signing request for a node certificate. The node

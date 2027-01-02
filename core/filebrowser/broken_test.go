@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/terminal"
-	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
-	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
+	"github.com/oxums/kild/core/terminal"
+	"github.com/oxums/kild/gen/kild/container/v1/containerv1connect"
+	filesv1 "github.com/oxums/kild/gen/kild/files/v1"
 )
 
 // disk takes files and tells how each of them ended.

@@ -8,7 +8,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/oxums/kild/core/deploy"
 )
 
 // Window kinds (Argo CD sync windows).

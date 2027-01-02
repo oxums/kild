@@ -16,11 +16,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/lu2000luk/kild/core/compat"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/kvs"
-	kvv1 "github.com/lu2000luk/kild/gen/kild/kv/v1"
-	"github.com/lu2000luk/kild/plugins/kv/builtin"
+	"github.com/oxums/kild/core/compat"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/kvs"
+	kvv1 "github.com/oxums/kild/gen/kild/kv/v1"
+	"github.com/oxums/kild/plugins/kv/builtin"
 )
 
 // ---- the store ----

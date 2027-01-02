@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
+	"github.com/oxums/kild/plugins/hostreq"
+	"github.com/oxums/kild/sdk/go/require"
 )
 
 // AMD's and Intel's cards. Their drivers are part of Linux, and what programs

@@ -24,8 +24,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/iac"
-	"github.com/lu2000luk/kild/core/iac/ts"
+	"github.com/oxums/kild/core/iac"
+	"github.com/oxums/kild/core/iac/ts"
 )
 
 const tsImport = `import { database, defineProject, fromEnv, image, repo, secret, service, volume } from "./kild.gen.ts";` + "\n"

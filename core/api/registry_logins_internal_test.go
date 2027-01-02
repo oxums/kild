@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lu2000luk/kild/core/image"
+	"github.com/oxums/kild/core/image"
 )
 
 // A cluster's login for Kild's own registry stays in its setting: without it no built image starts there.

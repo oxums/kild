@@ -10,9 +10,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
-	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/live"
+	"github.com/oxums/kild/core/auth"
+	"github.com/oxums/kild/core/config"
+	"github.com/oxums/kild/core/live"
 )
 
 // Sessions that came through the main instance (D388, core/auth/main.go): what they may not do before this

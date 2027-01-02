@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/oxums/kild/core/helpers"
 )
 
 // tree is a running builder with everything it started.

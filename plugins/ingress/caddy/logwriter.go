@@ -13,7 +13,7 @@ import (
 
 	caddyv2 "github.com/caddyserver/caddy/v2"
 
-	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	ingressv1 "github.com/oxums/kild/gen/kild/ingress/v1"
 )
 
 // Caddy writes its logs through zap to a writer module. This one hands each

@@ -28,8 +28,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lu2000luk/kild/core/telemetry/cgroup"
-	"github.com/lu2000luk/kild/plugins/volume/cow"
+	"github.com/oxums/kild/core/telemetry/cgroup"
+	"github.com/oxums/kild/plugins/volume/cow"
 )
 
 // Tests of what this package does to a Linux host. Those that need root skip

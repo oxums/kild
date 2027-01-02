@@ -39,9 +39,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
-	"github.com/lu2000luk/kild/plugins/chat/internal/kit"
-	sdk "github.com/lu2000luk/kild/sdk/go"
+	chatv1 "github.com/oxums/kild/gen/kild/chat/v1"
+	"github.com/oxums/kild/plugins/chat/internal/kit"
+	sdk "github.com/oxums/kild/sdk/go"
 )
 
 const ID = "chat/discord"

@@ -109,7 +109,7 @@ func (s *Server) createDeployment(ctx context.Context, tx store.Tx, env *domain.
 }
 
 func (s *Server) deployRequest(ctx context.Context, tx store.Tx, req deploy.Request) (*domain.Deployment, error) {
-	if req.NoCache { // somebody wants a build
+	if req.Build() { // somebody wants a build
 		return s.deploy.Create(ctx, tx, req)
 	}
 	// Only reloadable file content changed: rewrite it in the serving deployment instead (P2b, deploy/sharedfiles.go).

@@ -103,6 +103,10 @@ message CacheDescriptors {
   // After the build, delete the layers that only BuildRequest.cache_owner used,
   // and last with another key than own_key that is not greater than this one.
   string drop_before = 7;
+  // After the build, also when it failed, delete every layer that only
+  // BuildRequest.cache_owner used, this build's own too (D495). Other builds
+  // that run are waited for.
+  bool clear = 8;
 }
 
 message ValidateRequest {

@@ -225,7 +225,42 @@ func (b *Builder) remember(t Tools, ended layers.Build, dropBefore string) {
 		return // it may have found one of these a moment ago, and nothing says so before it ends: the next build deletes them
 	}
 	kinds, _ := layers.NewTable(nil)
-	stale := layers.NewSet("", l.Records, kinds, l.Read).Stale(&ended, dropBefore)
+	b.drop(ctx, t, ended.ID, layers.NewSet("", l.Records, kinds, l.Read).Stale(&ended, dropBefore))
+}
+
+// clearAfter deletes what only the service of a build that ended has here
+// (D495). Another build may have found one of these a moment ago, and nothing
+// says so before it ends, so this waits for those that run, for as long as a
+// build may take.
+func (b *Builder) clearAfter(t Tools, ended layers.Build) {
+	others := func() bool {
+		return slices.ContainsFunc(runningBuilds(t.State), func(r layers.Build) bool { return r.ID != ended.ID })
+	}
+	for late := time.Now().Add(b.Conf().buildTimeout(0)); others(); time.Sleep(lookForOthers) {
+		if time.Now().After(late) {
+			b.Env.Logger.Warn("the build cache of a service was not cleared after its build, as other builds went on all the time. Clear it in the service's Build settings", "build", ended.ID)
+			return
+		}
+	}
+	if b.Conf().BuildkitAddress != "" {
+		return // not Kild's
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(max(1, b.Conf().LayerListSeconds))*time.Second)
+	defer cancel()
+	l, err := b.update(ctx, t, t.State, nil)
+	if err != nil {
+		b.Env.Logger.Warn("could not read the build cache after a build, so it was not cleared. Clear it in the service's Build settings", "build", ended.ID, "err", err)
+		return
+	}
+	kinds, _ := layers.NewTable(nil)
+	b.drop(ctx, t, ended.ID, layers.NewSet("", l.Records, kinds, l.Read).Alone(&ended))
+}
+
+const lookForOthers = 2 * time.Second
+
+// drop deletes layers after a build.
+func (b *Builder) drop(ctx context.Context, t Tools, build string, stale []*layers.Layer) {
+	var err error
 	for part := range slices.Chunk(stale, pruneAtOnce) {
 		ids := make([]string, len(part))
 		for i, l := range part {
@@ -236,9 +271,9 @@ func (b *Builder) remember(t Tools, ended layers.Build, dropBefore string) {
 		}
 	}
 	if len(stale) > 0 {
-		b.Env.Logger.Info("deleted layers that only this service had, and ignores now", "build", ended.ID, "layers", len(stale), "err", err)
+		b.Env.Logger.Info("deleted layers that only this service had, after its build", "build", build, "layers", len(stale), "err", err)
 		if _, err := b.update(ctx, t, t.State, nil); err != nil {
-			b.Env.Logger.Warn("could not read the build cache after deleting from it", "build", ended.ID, "err", err)
+			b.Env.Logger.Warn("could not read the build cache after deleting from it", "build", build, "err", err)
 		}
 	}
 }

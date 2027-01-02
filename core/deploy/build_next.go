@@ -25,6 +25,8 @@ type NextBuild struct {
 	Inherited    buildnodes.BuildList // what it has without a choice of its own
 	Set          config.Resolved      // else the setting that did
 	NoBuild      string               // why there is no build to choose a machine for
+	// On is what would become of it on each machine, by id, if somebody chose that one (BuildFor.Each).
+	On map[string]buildnodes.Choice
 }
 
 // BuildFor is what a build is asked about. Without a Service it is one that could
@@ -35,6 +37,7 @@ type BuildFor struct {
 	Doc       *domain.Document
 	Service   string
 	Draft     *buildnodes.BuildList // by this list, and not by the one it has
+	Each      bool                  // look at every machine for itself too
 }
 
 // Next says where a build would run if it started now, and why. Nothing is started or kept.
@@ -105,7 +108,10 @@ func (e *Engine) Next(ctx context.Context, f BuildFor) (*NextBuild, error) {
 		return out, nil
 	}
 	req.ImageRef, req.Platforms = e.imageRepo(snap)+"/next", []string{"linux/" + out.Architecture}
-	out.Choice = e.builders.Choice(ctx, e.buildJob(ctx, in, builder, nil, req, nil), &l)
+	j := e.buildJob(ctx, in, builder, nil, req, nil)
+	if out.Choice = e.builders.Choice(ctx, j, &l); f.Each {
+		out.On = e.builders.Each(ctx, j)
+	}
 	return out, nil
 }
 

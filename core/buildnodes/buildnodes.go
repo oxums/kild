@@ -219,7 +219,7 @@ func (m *Manager) Build(ctx context.Context, j *Job) error {
 		if t == nil {
 			err = func() error {
 				defer m.left(j)
-				j.at(build.Place{Node: c.Node, Name: name, Arch: runtime.GOARCH, Emulated: c.Emulated})
+				j.at(build.Place{Node: c.Node, Name: name, Arch: runtime.GOARCH, Emulated: c.Emulated, List: c.List.Name, Why: &c.Why})
 				j.Log(logmark.Step(building(name, runtime.GOARCH, j.arch())))
 				j.why(c)
 				return j.Server()
@@ -229,7 +229,7 @@ func (m *Manager) Build(ctx context.Context, j *Job) error {
 			} // with no other machine left, who asked tries again: a builder that starts again answers in a moment
 		} else {
 			name = t.place.Name
-			j.at(t.is(build.Place{}))
+			j.at(t.is(build.Place{List: c.List.Name, Why: &c.Why}))
 			j.Log(logmark.Step(building(name, t.place.Arch, j.arch())))
 			j.why(c)
 			trouble, err = t.run()
@@ -249,6 +249,10 @@ func (j *Job) at(p build.Place) {
 
 // why says in the log which list picked the machine, once somebody made one.
 func (j *Job) why(c Choice) {
+	if j.On != "" {
+		j.Log("This machine was chosen for this build")
+		return
+	}
 	if j.List != "" && c.List.ID != "" && c.List.ID != j.List && !strings.EqualFold(c.List.Name, j.List) {
 		j.Log("Note: there is no build list " + nodes.Clean(j.List, 64) + " any more, so this service builds by " + c.List.Name + ". Pick another one in its Build settings")
 	}
@@ -324,9 +328,24 @@ func (m *Manager) Choice(ctx context.Context, j *Job, draft *BuildList) Choice {
 	return m.decide(j, j.Tried, false)
 }
 
+// Each is what would become of j on each machine if somebody chose that one, by
+// its id. j is asked as an admin may: a machine for services only is no reason.
+func (m *Manager) Each(ctx context.Context, j *Job) map[string]Choice {
+	j.slots = m.slots(ctx, j.Instance)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]Choice{}
+	j.On, j.Anyway = placement.Server, true
+	for _, x := range m.machines(j, false) {
+		j.On = x.ID
+		out[x.ID] = m.decide(j, nil, false)
+	}
+	return out
+}
+
 // decide picks the machine for j by the list it has now. Callers hold mu.
 func (m *Manager) decide(j *Job, tried map[string]string, late bool) Choice {
-	if m.o.Lists == nil {
+	if m.o.Lists == nil || j.On != "" {
 		return m.by(BuildList{}, j, tried, late)
 	}
 	l, err := m.o.Lists.of(j.Chain, j.List)
@@ -337,9 +356,14 @@ func (m *Manager) decide(j *Job, tried map[string]string, late bool) Choice {
 }
 
 func (m *Manager) by(l BuildList, j *Job, tried map[string]string, late bool) Choice {
-	r := placement.BuildRequest{Arch: j.arch(), Emulate: j.Emulate, Memory: int64(setMinMemory.Get(m.o.Config, config.Instance)), Tried: tried}
-	if m.o.Lists != nil {
+	r := placement.BuildRequest{Arch: j.arch(), Emulate: j.Emulate, Memory: int64(setMinMemory.Get(m.o.Config, config.Instance)), Tried: tried, On: j.On}
+	if m.o.Lists != nil && j.On == "" {
 		r.List = m.o.Lists.Rule(l)
+	}
+	if j.On != "" && j.On != placement.Server { // not known yet is not gone
+		if _, err := m.o.Machines.BuildPlaces(); err != nil {
+			return Choice{BuildChoice: placement.BuildChoice{Soon: errors.Is(err, nodes.ErrNotYet), Why: placement.Why{Looked: []placement.Look{}, Reason: capital(err.Error())}}}
+		}
 	}
 	machines := m.machines(j, late)
 	if r.List.Made() { // the one everybody starts with leaves the server's queue to its builder
@@ -358,7 +382,7 @@ func (m *Manager) machines(j *Job, late bool) []placement.BuildMachine {
 	// How much is left changes all the time, and a build that waits writes down every new reason.
 	short := func(node string) bool { return !late && m.o.Short != nil && m.o.Short(node) != "" }
 	server := placement.BuildMachine{ID: placement.Server, Name: placement.Server, Arch: runtime.GOARCH, MemoryFree: -1, Running: m.here[j.Instance], Warm: j.Warm[placement.Server]}
-	if !SetUseServer.Get(m.o.Config, config.Instance) {
+	if !SetUseServer.Get(m.o.Config, config.Instance) && !(j.Anyway && j.On == placement.Server) {
 		server.Out = "It does not build (build.nodes.use_server)"
 	}
 	places, err := m.o.Machines.BuildPlaces()
@@ -384,8 +408,10 @@ func (m *Manager) machines(j *Job, late bool) []placement.BuildMachine {
 			full = false
 		}
 		switch {
-		case !nodes.Builds(p.Role):
+		case !nodes.Builds(p.Role) && !(j.Anyway && j.On == p.ID):
 			b.Out, b.Soon = "It is for services only", false
+		case m.o.Registry() == nil:
+			b.Out, b.Soon = "Kild's own registry is off, where its images would go", false
 		case j.Stays != "": // whatever else is in the way
 			b.Out, b.Soon = "Only the server can build this: "+j.Stays, false
 		case b.Out != "":

@@ -355,11 +355,12 @@ An interrupted upload resumes when you run the same command again.`,
 	_ = up.RegisterFlagCompletionFunc("service", completeServices)
 	root.AddCommand(cli(clientFlags(up)))
 
-	var noCache bool
+	var noCache, clearCache bool
+	var buildOn string
 	redeploy := &cobra.Command{
 		Use:               "redeploy [service]",
 		Short:             "Deploy the service's current revision again and follow it",
-		Example:           "  kild redeploy\n  kild redeploy api --detach\n  kild redeploy api --no-cache",
+		Example:           "  kild redeploy\n  kild redeploy api --detach\n  kild redeploy api --no-cache\n  kild redeploy api --build-on forge --clear-cache",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeServices,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -371,9 +372,27 @@ An interrupted upload resumes when you run the same command again.`,
 			if noCache {
 				q.Set("noCache", "true")
 			}
+			if clearCache {
+				q.Set("clearCache", "true")
+			}
+			if buildOn != "" {
+				q.Set("buildOn", buildOn)
+			}
+			if flagYes {
+				q.Set("confirm", "true")
+			}
 			var d apiDeployment
-			if err := s.c.do(cmd.Context(), http.MethodPost, "/v1/resources/"+url.PathEscape(s.id)+"/redeploy", q, nil, &d); err != nil {
-				return err
+			send := func() error {
+				return s.c.do(cmd.Context(), http.MethodPost, "/v1/resources/"+url.PathEscape(s.id)+"/redeploy", q, nil, &d)
+			}
+			if err := send(); err != nil {
+				if err := askServer(err, "Build on "+buildOn+"?", "Build there", "kild redeploy "+quoteArg(s.id)+" --build-on "+quoteArg(buildOn)+map[bool]string{true: " --no-cache"}[noCache]+map[bool]string{true: " --clear-cache"}[clearCache]); err != nil {
+					return err
+				}
+				q.Set("confirm", "true")
+				if err := send(); err != nil {
+					return err
+				}
 			}
 			if detach {
 				return deployed(d)
@@ -382,6 +401,8 @@ An interrupted upload resumes when you run the same command again.`,
 		},
 	}
 	redeploy.Flags().BoolVar(&noCache, "no-cache", false, "build without what is in the build cache; other services keep theirs")
+	redeploy.Flags().StringVar(&buildOn, "build-on", "", "build on this machine, whatever the build list says: a node's name, or server (kild builds machines <service> lists them)")
+	redeploy.Flags().BoolVar(&clearCache, "clear-cache", false, "after the build, its machine deletes what only this service has in the build cache there")
 	redeploy.Flags().BoolVar(&detach, "detach", false, "don't follow the deployment")
 	redeploy.Flags().DurationVar(&poll, "poll-interval", time.Second, "how often to check the deployment's state; env KILD_POLL_INTERVAL")
 	root.AddCommand(cli(clientFlags(redeploy)))

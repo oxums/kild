@@ -392,7 +392,14 @@ type Request struct {
 	// NoCache builds without what is in the build cache. The service then goes on
 	// with a cache of its own (owncache.go).
 	NoCache bool
+	// BuildOn is the machine that builds it, whatever its build list says. nil: the list does.
+	BuildOn *BuildOn
+	// ClearCache deletes what only this service has in that machine's build cache, after the build.
+	ClearCache bool
 }
+
+// Build says that somebody wants an image built, also when there is one of the same commit.
+func (r *Request) Build() bool { return r.NoCache || r.BuildOn != nil || r.ClearCache }
 
 // Create stores a queued deployment, freezes its snapshot (resolved
 // variables, bindings, volumes) and enqueues its pipeline, inside tx.
@@ -403,7 +410,7 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 	}
 	sp := specOf(r)
 	snap := &Snapshot{Resource: r, Units1024: true, Title: req.Title, Deleted: req.Deleted, ProjectID: req.Env.ProjectID, CommitSha: req.CommitSha,
-		Hostname: domain.NetworkName(req.Doc, req.Resource), Image: firstOf(req.Image, sp.Source.Image), Trigger: triggerOf(ctx, req)}
+		Hostname: domain.NetworkName(req.Doc, req.Resource), Image: firstOf(req.Image, sp.Source.Image), Trigger: triggerOf(ctx, req), BuildOn: req.BuildOn, ClearCache: req.ClearCache}
 	if repo := firstOf(req.Repo, sp.Source.Repo); repo != "" {
 		snap.Repo = strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://")
 		if req.Repo == "" {
@@ -597,7 +604,7 @@ func (e *Engine) insert(ctx context.Context, tx store.Tx, envID, resID, id strin
 	if err := e.mayCreate(ctx, tx, envID, resID, snap); err != nil { // travel_seam.go
 		return nil, err
 	}
-	snap.TriggeredByName, snap.Node, snap.NodeName, snap.BuiltOn = "", "", "", nil // a rollback's are those of the old one
+	snap.TriggeredByName, snap.Node, snap.NodeName, snap.BuiltOn, snap.BuildWhy = "", "", "", nil, nil // a rollback's are those of the old one
 	if actor := store.Actor(ctx); strings.HasPrefix(actor, domain.PrefixUser+"_") {
 		if us, err := tx.GetUsers(ctx, []string{actor}); err == nil && us[actor] != nil {
 			snap.TriggeredByName = firstOf(us[actor].Name, us[actor].Email)
@@ -1120,7 +1127,7 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 // reusableImage finds an image built for the same commit (skipBuilds).
 func (e *Engine) reusableImage(ctx context.Context, d *domain.Deployment, snap *Snapshot) string {
 	cfg := specOf(snap.Resource).Config
-	if !cfg.SkipBuilds || snap.CommitSha == "" || snap.NoCache != "" {
+	if !cfg.SkipBuilds || snap.CommitSha == "" || snap.NoCache != "" || snap.BuildOn != nil || snap.ClearCache {
 		return ""
 	}
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID},

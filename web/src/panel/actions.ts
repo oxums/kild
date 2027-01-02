@@ -13,6 +13,7 @@ import {
   FolderOpen,
   GitCommitHorizontal,
   GitCompare,
+  Hammer,
   Hash,
   History,
   Layers,
@@ -35,6 +36,8 @@ import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { Deployment, EnvironmentView, Variable } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { offers } from "@/buildlists/api";
+import { openElsewhere } from "@/buildlists/Elsewhere";
 import { askCache, builds } from "@/cache/service";
 import { bindingOf } from "@/lib/binding";
 import type { SettingKey } from "@/settings/defs.gen";
@@ -268,6 +271,16 @@ registerActions([
     when: (c) => !!c.subject?.resourceId,
     disabled: (c) => (builds(resource(c)) ? false : "Kild does not build this service"),
     run: (c) => redeploy(c, true),
+  },
+  {
+    id: "deployment.build_elsewhere",
+    title: "Build elsewhere…",
+    keywords: ["machine", "node", "build server", "builder", "another machine", "where"],
+    group: "Deployment",
+    icon: Hammer,
+    when: (c) => !!c.subject?.resourceId && !!offers(),
+    disabled: (c) => (!offers() ? "There is only one machine that builds" : builds(resource(c)) ? false : "Kild does not build this service"),
+    run: (c) => openElsewhere(resource(c)?.environmentId ?? "", c.subject!.resourceId!, deployment(c)),
   },
   {
     id: "deployment.rollback",

@@ -64,6 +64,16 @@ func (s *Set) Stale(b *Build, before string) []*Layer {
 	}).Go
 }
 
+// Alone are the layers that only the service of b used, in BuildKit's order.
+func (s *Set) Alone(b *Build) []*Layer {
+	if b.Owner == "" {
+		return nil
+	}
+	return s.Plan(&Policy{}, false, func(l *Layer) bool {
+		return l.Kind != Own && !l.Busy && l.OnlyOf(func(o Owner) bool { return o == b.Owner })
+	}).Go
+}
+
 // Owner is what a build was for: "project/environment/service", with "/p" for a preview.
 type Owner string
 

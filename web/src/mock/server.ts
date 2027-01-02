@@ -64,6 +64,8 @@ export class MockServer implements MockHub {
   readonly pulls = new Map<string, ImagePull>();
   /** Which machine builds a service's next image, and which node it runs on (src/nodes/mock.ts, once a page asked for the machines). */
   builder: (resourceId: string) => Deployment["builtOn"] = () => undefined;
+  /** Builds on a machine that somebody picked (buildlists/Elsewhere.tsx), by deployment. */
+  readonly sent = new Map<string, NonNullable<Deployment["builtOn"]>>();
   runsOn: (resourceId: string) => string | undefined = () => undefined;
   /** A change to a service's public ports applied: its routers follow (src/ports/mock.ts). */
   portsMoved: (resourceId: string) => void = () => {};
@@ -775,7 +777,7 @@ export class MockServer implements MockHub {
             this.setDeployment(x, "deploying", x.rollbackOf ? "Rolling back" : "Pulling image");
           } else {
             x.buildStartedAt = new Date().toISOString();
-            x.builtOn = this.builder(x.resourceId);
+            x.builtOn = this.sent.get(x.id) ?? this.builder(x.resourceId);
             this.setDeployment(x, "building");
           }
           this.drive(id);

@@ -145,6 +145,10 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			return "", err
 		}
 	}
+	if snap.ClearCache && forge == "" {
+		e.logs(d.ResourceID, d.ID, "build", "After this build, its machine deletes what only this service has in the build cache there")
+		req.Cache.Clear, req.Cache.Exports = true, nil
+	}
 	secrets := req.Secrets                      // of the service. Those of the server's own caches never leave it
 	e.addToolCaches(ctx, d, snap, req, timeout) // Turborepo, Bazel and other tools' caches (toolcache_seam.go, D206)
 
@@ -215,6 +219,9 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	}
 	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Service: d.ResourceID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) },
 		Name: resName(snap), List: cfg.BuildList, Secrets: secrets, Tried: map[string]string{}, At: at}
+	if on := snap.BuildOn; on != nil {
+		in.On, in.Anyway = on.Node, on.Anyway
+	}
 	err = retryUnavailable(ctx, again, func() error { return e.Isolate(ctx, in, id, b, req, run) })
 	snap.BuiltOn = over() // ResultObserver asks for it
 	if why := context.Cause(ctx); errors.Is(why, errCancelled) || errors.Is(why, context.DeadlineExceeded) {

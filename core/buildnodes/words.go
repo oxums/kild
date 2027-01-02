@@ -149,6 +149,9 @@ func (m *Manager) nothing(j *Job, c Choice) error {
 		text = fmt.Sprintf("Nothing was built: Kild waited %s for a machine (build.nodes.wait). ", setWait.Get(cfg, config.Instance))
 	}
 	text += sentence(c.Why.Reason)
+	if j.On != "" {
+		return &Nothing{text + " To build it, redeploy the service, and its build list picks a machine, or choose another one with Build elsewhere"}
+	}
 	fits := func(arch string) bool { return arch == j.arch() || j.Emulate }
 	var out []string
 	places, _ := m.o.Machines.BuildPlaces()

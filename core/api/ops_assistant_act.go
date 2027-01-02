@@ -285,6 +285,8 @@ func (t *assistantTools) act(ctx context.Context, convID string, call *aiv1.Bloc
 		reason = "It has no draft: it changes at once."
 	case slices.Contains(assistantConfirm, call.Name):
 		reason = "Starting a coding task spends tokens and a sandbox, so it always asks."
+	case call.Name == "redeploy-resource" && len(in["confirm"]) > 0 && string(in["confirm"]) != "false": // what the answer 428 asks for (buildOn)
+		reason = "It builds on a machine that is for services only."
 	case protected:
 		reason = envName + " is a protected environment."
 	case assistant.SetApproveEverywhere.Get(t.s.cfg, chain):

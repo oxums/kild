@@ -425,6 +425,9 @@ Others give `E_ROLLUP_ON_COUNTER` or `E_STAGE_TYPE`, and summing a gauge `E_SUM_
 | `cpu_limit` | gauge | cores | The CPU limit, on workloads that have one |
 | `cpu_percent` | gauge | % | `cpu` over `cpu_limit`; with no limit, over the cores of the host it runs on |
 | `memory_percent` | gauge | % | `memory` over `memory_limit`; with no limit, over the memory of the host it runs on |
+| `gpu_percent` | gauge | % | How much of the time a service's GPU was busy. One line per card, by `gpu` |
+| `gpu_memory`, `gpu_memory_total` | up-down, gauge | B | The GPU's own memory in use, and all of it where its driver says that |
+| `gpu_temperature` | gauge | °C | How hot the GPU is |
 | `volume_used` | up-down | B | Bytes a volume holds, as its driver measures them; `service` is the volume |
 | `volume_size` | gauge | B | A sized volume's size, or its group's |
 | `volume_percent` | gauge | % | `volume_used` over `volume_size` |

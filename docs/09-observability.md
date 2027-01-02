@@ -19,6 +19,7 @@ flowchart LR
 |---|---|
 | CPU, memory, IO, out-of-memory kills | Read directly from cgroup v2 files by the agent. Network counters come from the workload's namespace. Utilisation (`cpu_percent`, `memory_percent`, D169) is written next to them: over the workload's limit, or over the backend host's size (its `Fingerprint`) when it has none |
 | Volume usage | What the volume driver measures (D84), written as `volume_used`, `volume_size` and `volume_percent` every `telemetry.metrics.volume_interval` and whenever someone looks at the environment. Workloads' writable layers are not measured: no backend reports them cheaply |
+| GPUs (D381) | With the stats of the service that has one: `gpu_percent`, `gpu_memory`, `gpu_memory_total` and `gpu_temperature`, a line for each card (label `gpu`). What a card does not say is left out, such as the memory of an Intel card |
 | The host and Kild itself | Every `telemetry.metrics.platform_interval` (D169): the server's CPU, memory, disk and network from `/proc` and `statfs` (`host_*`, instance admins only), and Kild's own counts from its caches: running services by backend, builds, deployment states, live deployment numbers, sandboxes, snapshots, build cache sizes and `kild_info{version}` |
 | Workload stdout and stderr | The backend's log stream. This is a mandatory part of the backend contract. What exited is read to its end before the deploy engine deletes it (D375), so a crash loop, a scheduled run and a pre-deploy command are in the log however short they ran |
 | Build logs | The builder's structured step events |

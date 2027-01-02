@@ -639,9 +639,11 @@ func (s *Service) tells(w *atWork, ids []string) string {
 		if !slices.Contains(ids, all[i].ID) {
 			continue
 		}
-		some = append(some, all[i])
 		if hears && all[i].State != AccessWaiting && !all[i].Told {
 			all[i].Told, news = true, true
+		}
+		if some = append(some, all[i]); !all[i].Told {
+			some[len(some)-1].State = AccessWaiting // answered as its run ended: it must not hear that twice
 		}
 	}
 	if news {

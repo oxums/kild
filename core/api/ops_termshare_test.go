@@ -518,7 +518,7 @@ func TestClaim(t *testing.T) {
 	conn := s.enter(j.SessionToken)
 	readUntil(t, conn, ":/app# ")
 	say(conn, "echo \x1b[6n\x1b]52;c;cm0=\x07mark\r")
-	readUntil(t, conn, "mark\r\n")
+	readUntil(t, conn, ":/app# ") // after what it printed: that is in the replay then, and not new
 	var got struct{ SessionID, ResourceID string }
 	ses := s.list("").Sessions[0].ID
 	s.owner.ok("POST", "/v1/terminal-shares/sessions/"+ses+"/claim", nil, &got)

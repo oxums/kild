@@ -131,6 +131,8 @@ export function seen(w: Win): Seen {
     const now = w.performance.now(), gap = now - ran;
     if (gap > 200 && ran - s.ours < CAUSED) s.ours = Math.min(now, s.ours + gap - 50); // never later than now, and a computer that is always busy gets to the end too
     ran = now;
+    // A list that says it still answers to what was typed (Settings, useDeferredValue): its sections move because of that.
+    if (now - s.ours < CAUSED && d.querySelector("main [aria-busy=true]:has([data-group])")) s.ours = now;
   }, 50);
   d.addEventListener("focusin", (e) => !(e.target as Element).closest(`[data-modal], ${MENU}`) && (s.focus = e.target as Element));
   d.addEventListener("focusout", (e) => !e.relatedTarget && !d.querySelector(`[data-modal], ${MENU}`) && (s.focus = null));

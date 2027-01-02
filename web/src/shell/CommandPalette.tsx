@@ -12,7 +12,7 @@ import { qk } from "@/api/queries";
 import type { EnvironmentView, Environment, Project } from "@/api/types";
 import { ensureAllDefs, useAllDefs, useSetting } from "@/settings/store";
 import { Kbd, Keys } from "@/ui/kbd";
-import { setOverlay, useOverlay } from "./overlays";
+import { getOverlay, setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { rankGroups, topSettings } from "./palette-rank";
 import { useSearchThere } from "@/peers/queries";
@@ -97,6 +97,7 @@ function Palette() {
       setOverlay(null);
     };
     const focus = (e: FocusEvent) => {
+      if (getOverlay() !== "palette") return; // the action that closed it moves the keyboard itself
       const t = e.target as Element;
       if (!box.current?.contains(t) && !t.closest("[data-k-menu], section[aria-label=Notifications]")) box.current?.querySelector("input")?.focus();
     };
@@ -191,7 +192,7 @@ function Palette() {
                     void router.navigate({
                       to: "/p/$projectId/e/$envId",
                       params: { projectId: ctx.projectId!, envId: ctx.envId! },
-                      search: (s) => ({ ...s, sel: r.id }),
+                      search: (s) => ({ ...s, sel: r.id, sub: undefined }),
                     }),
                   )}
                   className={itemCls}

@@ -64,6 +64,7 @@ export function CanvasPage() {
     void navigate({ search: (s) => ({ ...s, ...("sel" in patch || "tab" in patch ? { sub: undefined } : {}), ...patch }), replace: true });
 
   const single = selection.length === 1 ? selection[0] : undefined;
+  useState(() => single && search.sub && seedSubTab(single, tab, search.sub, true)); // Back from another page: what this address says
   if (single && search.sub) seedSubTab(single, tab, search.sub);
   const sub = useSubTab(single ?? "", tab);
   useEffect(() => {

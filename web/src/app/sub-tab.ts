@@ -11,9 +11,9 @@ export function setSubTab(resourceId: string, tab: string, sub: string) {
   subs.set(key(resourceId, tab), sub);
   listeners.forEach((f) => f());
 }
-/** What the address says, for one that was not opened since the app was loaded. During a render: nobody is told. */
-export function seedSubTab(resourceId: string, tab: string, sub: string) {
-  if (!subs.has(key(resourceId, tab))) subs.set(key(resourceId, tab), sub);
+/** What the address says, for one that was not opened since the app was loaded; arriving: for any. During a render: nobody is told. */
+export function seedSubTab(resourceId: string, tab: string, sub: string, arriving = false) {
+  if (arriving || !subs.has(key(resourceId, tab))) subs.set(key(resourceId, tab), sub);
 }
 const sub = (f: () => void) => {
   listeners.add(f);

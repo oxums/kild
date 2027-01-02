@@ -10,6 +10,8 @@ export function setOverlay(o: Overlay) {
   subs.forEach((f) => f());
 }
 
+export const getOverlay = (): Overlay => open;
+
 export function toggleOverlay(o: Exclude<Overlay, null>) {
   setOverlay(open === o ? null : o);
 }

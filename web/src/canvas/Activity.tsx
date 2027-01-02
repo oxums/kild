@@ -120,7 +120,7 @@ function Entry({ a, envId, envName, onOpen }: { a: ActivityItem; envId: string; 
   // The deployment page lives in the service panel: select the service, then open it.
   const open = (tab?: SheetTab) => {
     onOpen();
-    void router.navigate({ to: ".", search: (s) => ({ ...s, sel: a.resourceId }), replace: true });
+    void router.navigate({ to: ".", search: (s) => ({ ...s, sel: a.resourceId, sub: undefined }), replace: true });
     openDeployment(a.resourceId!, a.deploymentId!, tab);
   };
   const noLink = link ? false : otherEnv ? "It happened in another environment" : "Not about a deployment";

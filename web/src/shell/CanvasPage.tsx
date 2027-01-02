@@ -71,7 +71,8 @@ export function CanvasPage() {
     if (sub !== search.sub) void navigate({ search: (s) => ({ ...s, sub }), replace: true });
   }, [sub, search.sub, navigate]);
   // A volume (its tab under a service, or its own card) opens the volume panel (D46).
-  const isVolume = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => !!single && !!volumeIn(v, single) }).data ?? false;
+  const env = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => !!single && !!volumeIn(v, single) });
+  const isVolume = env.data ?? false;
   const isBucket = useIsBucket(envId, single);
   const isQueue = useIsQueue(envId, single);
   const isKV = useIsKV(envId, single);
@@ -94,7 +95,8 @@ export function CanvasPage() {
           <UndoBar key={envId} envId={envId} />
         </Suspense>
       </div>
-      <AnimatePresence initial={false} mode="popLayout">
+      {/* A new one once it is known what the selection is: what loads is no service that leaves for a volume. */}
+      <AnimatePresence key={env.isPending ? "loading" : "known"} initial={false} mode="popLayout">
         {selection.length > 0 && (
           <motion.aside
             key={single ? (isFile ? "file" : isVolume ? "volume" : "panel") : "multi"}

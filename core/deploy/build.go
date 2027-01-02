@@ -164,7 +164,18 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	names := map[string]string{}
 	stale := "" // why an old cache may be to blame, when the log looks like it
 	at, queued, over := e.placed(ctx, d, snap, clock)
+	waits, again := false, e.retry(snap)
+	again.had = new(time.Time)
 	run := func(b builderv1connect.BuilderServiceClient) error {
+		if waits { // the builder ended meanwhile, and its queue with it
+			waits = false
+			queued(0)
+		}
+		defer func() {
+			if waits {
+				*again.had = time.Now()
+			}
+		}()
 		stream, err := b.Build(ctx, connect.NewRequest(req))
 		if err != nil {
 			return err
@@ -195,6 +206,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 					return err
 				}
 			case *builderv1.BuildResponse_Waiting:
+				waits = ev.Waiting.GetPlace() > 0
 				queued(ev.Waiting.GetPlace())
 			}
 		}
@@ -202,7 +214,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	}
 	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Service: d.ResourceID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) },
 		Name: resName(snap), Secrets: secrets, Tried: map[string]string{}, At: at}
-	err = retryUnavailable(ctx, e.retry(snap), func() error { return e.Isolate(ctx, in, id, b, req, run) })
+	err = retryUnavailable(ctx, again, func() error { return e.Isolate(ctx, in, id, b, req, run) })
 	snap.BuiltOn = over() // ResultObserver asks for it
 	if why := context.Cause(ctx); errors.Is(why, errCancelled) || errors.Is(why, context.DeadlineExceeded) {
 		// Else it keeps its place in the queue, or goes on, until nobody has watched it for a while. After a restart of the server it is wanted again.
@@ -270,13 +282,12 @@ func (e *Engine) baseArchs(ctx context.Context, d *domain.Deployment, snap *Snap
 	if m == nil || e.imageArchs == nil {
 		return ""
 	}
-	project := snap.ProjectID
 	if e.untrusted != nil {
 		if fork, err := e.untrusted(ctx, e.st, d.EnvironmentID); fork || err != nil { // its code chose the image
 			ctx = registry.ForFork(ctx)
 		}
 	}
-	archs, err := e.imageArchs(ctx, project, m[1])
+	archs, err := e.imageArchs(ctx, snap.ProjectID, m[1])
 	if err != nil || len(archs) == 0 {
 		return ""
 	}
@@ -419,11 +430,14 @@ func (e *Engine) poll(snap *Snapshot) time.Duration {
 }
 
 // retry is how unavailable components are retried for snap's environment.
-type retry struct{ every, budget time.Duration }
+type retry struct {
+	every, budget time.Duration
+	had           *time.Time // when the component last had the work in its queue: the budget starts again there. nil: it has none
+}
 
 func (e *Engine) retry(snap *Snapshot) retry {
 	c := e.chain(snap.ProjectID, "")
-	return retry{setRetryInterval.Get(e.cfg, c), setRetryBudget.Get(e.cfg, c)}
+	return retry{every: setRetryInterval.Get(e.cfg, c), budget: setRetryBudget.Get(e.cfg, c)}
 }
 
 // retryUnavailable calls fn until it succeeds, fails for another reason, ctx
@@ -436,6 +450,9 @@ func retryUnavailable(ctx context.Context, r retry, fn func() error) error {
 		err := fn()
 		if err == nil || !unavailable(err) || ctx.Err() != nil {
 			return err
+		}
+		if r.had != nil && r.had.Add(r.budget).After(deadline) {
+			deadline = r.had.Add(r.budget)
 		}
 		if time.Now().Add(r.every).After(deadline) {
 			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the component was still unavailable after %s of retries (deploy.component.retry_budget): %s", r.budget, connectMsg(err)))

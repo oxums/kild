@@ -17,6 +17,7 @@ import (
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/plugins/builder/internal/artifact"
 	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
+	"github.com/lu2000luk/kild/plugins/builder/internal/runs"
 )
 
 func (b *Builder) Build(ctx context.Context, req *connect.Request[builderv1.BuildRequest], stream *connect.ServerStream[builderv1.BuildResponse]) error {
@@ -90,7 +91,7 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		}
 		return err
 	}); err != nil {
-		if ctx.Err() != nil && run != nil && run.State == Waiting && c.CancelOnAbort {
+		if ctx.Err() != nil && !errors.Is(context.Cause(ctx), runs.ErrCutOff) && run != nil && run.State == Waiting && c.CancelOnAbort {
 			b.cancelRemote(f, run, emit)
 		}
 		return nil, wrap(ctx, err)

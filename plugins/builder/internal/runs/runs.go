@@ -52,6 +52,10 @@ type run struct {
 
 var errCancelled = errors.New("cancelled")
 
+// ErrCutOff is why a build's context ended when nobody asked for that: the
+// builder stops, or nobody watched the build. Whoever wants it again gets a new one.
+var ErrCutOff = errors.New("cut off")
+
 // New makes a Manager and drops expired results from Dir.
 func New(o Options) *Manager {
 	if o.Keep <= 0 {
@@ -151,7 +155,7 @@ func (m *Manager) detach(id string, r *run) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if r.watchers == 0 && !r.done {
-			r.cancel(fmt.Errorf("%w: nobody watched build %s for %s", errCancelled, id, grace))
+			r.cancel(fmt.Errorf("%w: nobody watched it for %s", ErrCutOff, grace))
 		}
 	})
 }
@@ -176,8 +180,11 @@ func (m *Manager) exec(ctx context.Context, id string, r *run, f Func) {
 		return f(ctx, emit)
 	}()
 	if ctx.Err() != nil {
-		cause := context.Cause(ctx)
-		err = connect.NewError(connect.CodeCanceled, fmt.Errorf("build %s cancelled: %w", id, cause))
+		if cause := context.Cause(ctx); errors.Is(cause, ErrCutOff) {
+			err = connect.NewError(connect.CodeUnavailable, fmt.Errorf("build %s was %w", id, cause))
+		} else {
+			err = connect.NewError(connect.CodeCanceled, fmt.Errorf("build %s cancelled: %w", id, cause))
+		}
 	}
 	if err == nil && res == nil {
 		err = connect.NewError(connect.CodeInternal, errors.New("the builder returned no result"))
@@ -185,9 +192,14 @@ func (m *Manager) exec(ctx context.Context, id string, r *run, f Func) {
 	if err == nil {
 		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Result{Result: res}})
 	}
-	m.save(id, res, err)
+	again := connect.CodeOf(err) == connect.CodeUnavailable // no answer to keep: the next call with this id tries anew
+	if !again {
+		m.save(id, res, err)
+	}
 	m.mu.Lock()
-	r.done, r.err = true, err
+	if r.done, r.err = true, err; again {
+		delete(m.runs, id)
+	}
 	close(r.wake)
 	r.wake = make(chan struct{})
 	r.cancel(nil)
@@ -234,7 +246,7 @@ func (m *Manager) Close() {
 	m.closed = true
 	for _, r := range m.runs {
 		if !r.done {
-			r.cancel(fmt.Errorf("%w: the builder is shutting down", errCancelled))
+			r.cancel(fmt.Errorf("%w: the builder is shutting down", ErrCutOff))
 		}
 	}
 }

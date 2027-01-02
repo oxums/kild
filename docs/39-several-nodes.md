@@ -227,6 +227,57 @@ In the protocol, a step gets a field `on`. An SDK that sends it does not do the 
 - `${{api.KILD_PRIVATE_DOMAIN}}` **in another service stays `api.internal`**, or every caller would be tied to one node.
 - `RAILWAY_PRIVATE_DOMAIN` stays generic, as on Railway.
 
+## 9. When needed (D519)
+
+A copy on a chosen node can have the switch **When needed**. It is then prepared but stopped. Kild starts it when there is too much to do, and stops it again afterwards.
+
+### The rule
+
+| Setting | Values | Default |
+|---|---|---|
+| Measure | **Service use**: against the service's own limits. **Instance use**: against the whole machine | Instance use |
+| CPU, RAM | 1 to 100 %, or Ignored | 60 % |
+| RAM with swap | On: used memory and swap, of both together | Off |
+| Network, disk activity, GPU | 1 to 100 %, or Ignored | Ignored |
+| When | **Any** of them is over its limit, or **All** | Any |
+| On at least | 1 to 100 % of the nodes | 70 % |
+| Of which nodes | **Those it runs on**, or **All nodes** (only with Instance use) | Those it runs on |
+| Also when one of its nodes is down | On, off | On |
+
+- **Each node counts once**: it is over when Any (or All) of the chosen values are. The share is rounded up: 70 % of 2 nodes are both, of 1 node is that one.
+- **The stopped copy's own node never counts.** It is idle because the copy is stopped, so with three nodes 70 % could never be reached.
+- **Service use without a limit** has nothing to compare with. That row says "No limit set", counts against the machine, and offers **Set a limit**.
+- **A node that does not report** is not over and does not count in the share. The row says so. If none reports, nothing is started or stopped.
+- **At least one copy runs always.** The last switch cannot be turned on, and says why.
+- Each node has its own rule. A new one begins with the last one used in this service, and **Use for all** copies it to the others.
+
+### Starting and stopping
+
+- **Start:** over the limit for `deploy.needed.start_after` (30 s). With several such copies one at a time, on the node with the most free (part 4). The next one only when the first is ready and has been measured for a while.
+- **Not where it would make things worse:** a node that is over the limit itself is passed over, with the reason.
+- **Stop:** under the limit by `deploy.needed.margin` (10 points) for `deploy.needed.stop_after` (5 min), for every chosen value, and only if the others would stay under it after taking over what this copy does (CPU and network; memory does not move). It runs at least `deploy.needed.run_at_least` (5 min). One at a time, the last started first.
+- It gets visitors when it is healthy, and is taken off routes and names and drained before it stops, as in an update.
+- **Start now** and **Stop now** in the menu. By hand it stays on for `deploy.needed.by_hand` (1 h).
+- **Prepared** means: the image of the active version and its volume are on the node. An update only refreshes them.
+- **If it fails to start**, the next one is tried, and this one again with the growing wait of any crashed copy. It is an issue only if it was needed.
+- While the service sleeps nothing is started. Waking starts the copies that run always.
+- The server decides. If it is off, everything stays as it is. What was decided is saved, so a restart neither forgets a running copy nor starts one twice.
+
+### What one sees
+
+- **In Where it runs**, each ticked node has the switch beside its stepper. Turning it on opens the rule below the row: one sentence that reads like the rule ("Starts when **any** of these is over its limit on at least **70 %** of **the nodes it runs on**"), whose bold parts are controls, and a row per value. A row is a live gauge: every node is a dot at what it uses now, the limit is a handle on the same line, and dots behind it turn orange. Dragging it to the end, or the switch at the row, makes it Ignored.
+- **Under it, what it would do:** "Now: 1 of 2 nodes is over. It would not run." and a strip of the last 7 days: "Would have run 3 times, 2 h 10 min in all". Moving a handle moves the strip. If it would have run nearly always or never, it says so and suggests a limit.
+- On the card and in the node's list the copy is a quiet hollow dot with "When needed". While it runs, hovering says since when and why.
+- Right click on a copy or a ticked node: When needed, Start now, Stop now, Edit the rule.
+- Starts and stops are marks in the service's graphs, entries in the activity with the numbers that led to it, and two webhook events of their own, off by default.
+- `kild service set <service> --when-needed berlin-2 --measure service --cpu 70 --ram 80 --nodes 50%`, and the same in the API and the service's file.
+
+### With the other parts
+
+- **Router rules (part 3):** a stopped copy is like a node that is off. A rule that names only such nodes takes its fallback, and the editor says so.
+- **Steps and crons (parts 5 and 6):** a stopped copy does not take them. Choosing one says so.
+- **Volumes (part 7):** it has its own, like any copy. On a start after weeks its data is as old as that.
+
 ## What can go wrong
 
 | Case | What happens |
@@ -259,6 +310,7 @@ In the protocol, a step gets a field `on`. An SDK that sends it does not do the 
 | D | Part 7: volumes | A |
 | E | Part 8: values per node, and part 2: the views | A |
 | F | Parts 5 and 6: workflows in three languages, crons | A, B |
+| G | Part 9: copies that start when needed | A, B |
 
 A and B start together, the rest after them side by side. Each one is reviewed and lands by itself.
 
@@ -269,4 +321,6 @@ A and B start together, the rest after them side by side. Each one is reviewed a
 - The nearest copy: [Fly.io's private network](https://fly.io/docs/networking/private-networking), [KEP-3015](https://www.kubernetes.dev/resources/keps/3015/)
 - Old measurements and herds: [Marc Brooker](https://brooker.co.za/blog/2012/01/17/two-random/), [Mitzenmacher](https://www.eecs.harvard.edu/~michaelm/NEWWORK/postscripts/oldinfo-jver-submit.pdf)
 - Steps on one machine: [Temporal](https://docs.temporal.io/design-patterns/worker-specific-taskqueue), [Windmill's tags](https://www.windmill.dev/docs/core_concepts/worker_groups)
+- Any value starts, all must agree to stop, and a wait before stopping: [Kubernetes](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale), [AWS](https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-scaling-target-tracking.html)
+- Starting and stopping prepared machines one at a time: [Fly.io](https://fly.io/docs/reference/fly-proxy-autostop-autostart/), and [what goes wrong there](https://community.fly.io/t/machine-auto-stop-start-flapping/15919)
 - Rules over a balancer: [Cloudflare](https://developers.cloudflare.com/load-balancing/additional-options/load-balancing-rules/create-rules/index.md)
